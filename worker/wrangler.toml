@@ -8,9 +8,10 @@ ALLOWED_ORIGIN = "https://girls-to-you.github.io"
 SUPABASE_URL = "https://fmvaqsqahypjzrmzhpit.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_9y1SW5H524luoy5Nq3dbTA_zyadl_nw"
 
-# Uncomment after creating the private bucket (see README):
-# [[r2_buckets]]
-# binding = "R2_PRIVATE"
-# bucket_name = "model-photo-private"
+# Private bucket for originals and finished custom shoots. Not public: files are served only
+# through the Worker via short-lived signed links. The binding name must match env.R2_PRIVATE in src/lib.ts.
+[[r2_buckets]]
+binding = "R2_PRIVATE"
+bucket_name = "model-photo-private"
 
 # Secrets (never in this file): SUPABASE_SERVICE_ROLE_KEY, FILE_SIGNING_SECRET

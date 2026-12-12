@@ -1,0 +1,2 @@
+{ "name": "ai-photo-store-api", "private": true, "scripts": { "deploy": "wrangler deploy", "typecheck": "tsc --noEmit" },
+  "devDependencies": { "@cloudflare/workers-types": "^4.20250901.0", "typescript": "^5.6.0", "wrangler": "^4.0.0" } }

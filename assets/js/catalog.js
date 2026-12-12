@@ -4,7 +4,7 @@
 const pad = n => String(n).padStart(2, "0");
 const make = (tier, prefix, titles, category, desc, price) =>
   titles.map((title, i) => ({ id: `${prefix}${pad(i + 1)}`, title, description: desc, category, price_cents: price, tier,
-    image: `../assets/photos/${tier}/${prefix}${pad(i + 1)}.jpg` }));
+    image: `assets/photos/${tier}/${prefix}${pad(i + 1)}.jpg` }));
 
 export const DEMO_PHOTOS = [
   ...make("free", "free-", Array.from({ length: 10 }, (_, i) => `Sample ${i + 1}`), "Free", "Free sample", 0),

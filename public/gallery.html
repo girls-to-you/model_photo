@@ -1,0 +1,9 @@
+<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Галерея — Aurelia</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/main.css"></head><body>
+<main><div class="wrap"><section class="section"><h1 style="font-size:clamp(2rem,5vw,3.4rem)">Галерея</h1>
+<h2>Безкоштовні приклади</h2><div class="grid" id="free"></div>
+<h2 class="section-head">Фотографії по $0.50</h2><div class="grid" id="grid"></div></section></div></main>
+<script type="module">import{mountLayout}from"../assets/js/layout.js";import{DEMO_PHOTOS,cardHTML}from"../assets/js/catalog.js";
+mountLayout("gallery.html");document.getElementById("free").innerHTML=DEMO_PHOTOS.filter(p=>p.tier==="free").map(cardHTML).join("");document.getElementById("grid").innerHTML=DEMO_PHOTOS.filter(p=>p.tier==="regular").map(cardHTML).join("");</script></body></html>

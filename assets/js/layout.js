@@ -1,10 +1,10 @@
 // Shared header and footer. Change the store name here only.
 export const SITE = { name: "Aurelia" };
-const links = [["index.html","Home"],["gallery.html","Gallery"],["premium.html","Premium"],["custom-order.html","Custom shoot"],["faq.html","FAQ"]];
+const links = [["","Home"],["gallery.html","Gallery"],["premium.html","Premium"],["custom-order.html","Custom shoot"],["faq.html","FAQ"]];
 export function mountLayout(active, root = "") {
   const nav = document.createElement("header"); nav.className = "nav";
-  nav.innerHTML = `<div class="wrap"><a class="brand" href="${root}index.html">${SITE.name}</a>
-  <ul>${links.map(([h,t])=>`<li><a href="${root}${h}"${h===active?' aria-current="page"':''}>${t}</a></li>`).join("")}</ul>
+  nav.innerHTML = `<div class="wrap"><a class="brand" href="${root || "./"}">${SITE.name}</a>
+  <ul>${links.map(([h,t])=>`<li><a href="${root || (h ? "" : "./")}${h}"${h===active?' aria-current="page"':''}>${t}</a></li>`).join("")}</ul>
   <a class="btn" href="${root}login.html">Sign in</a></div>`;
   document.body.prepend(nav);
   const f = document.createElement("footer"); f.className = "foot";

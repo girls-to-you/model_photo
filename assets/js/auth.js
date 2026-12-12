@@ -11,6 +11,9 @@ async function sb() {
 }
 // Passwords are handled entirely by Supabase Auth; they are never stored by this site.
 export async function signUp({ username, email, password }) {
+  const { data: free, error: e0 } = await (await sb()).rpc("username_available", { p_username: username });
+  if (e0) throw e0;
+  if (!free) throw new Error("This username is already taken.");
   const { error } = await (await sb()).auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: location.origin + location.pathname.replace(/[^/]*$/, "login.html") } });
   if (error) throw error;
 }
@@ -31,4 +34,9 @@ export function bindForm(id, handler, okText, onOk) {
     catch (err) { msg.textContent = err.message; msg.classList.add("err"); }
     btn.disabled = false;
   });
+}
+export async function getToken() {
+  if (!configured) return null;
+  const { data } = await (await sb()).auth.getSession();
+  return data.session ? data.session.access_token : null;
 }

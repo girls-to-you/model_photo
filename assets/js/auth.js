@@ -1,0 +1,34 @@
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+const configured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+let client = null;
+async function sb() {
+  if (!configured) throw new Error("The store backend is not configured yet.");
+  if (!client) {
+    const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+    client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  }
+  return client;
+}
+// Passwords are handled entirely by Supabase Auth; they are never stored by this site.
+export async function signUp({ username, email, password }) {
+  const { error } = await (await sb()).auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: location.origin + location.pathname.replace(/[^/]*$/, "login.html") } });
+  if (error) throw error;
+}
+export async function signIn({ email, password }) {
+  const { error } = await (await sb()).auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+export async function resetPassword(email) {
+  const { error } = await (await sb()).auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname.replace(/[^/]*$/, "login.html") });
+  if (error) throw error;
+}
+// Wires a form to a handler, shows errors/success in the form's [data-msg] element.
+export function bindForm(id, handler, okText, onOk) {
+  const f = document.getElementById(id), msg = f.querySelector("[data-msg]"), btn = f.querySelector("button");
+  f.addEventListener("submit", async e => {
+    e.preventDefault(); msg.className = "msg"; msg.textContent = ""; btn.disabled = true;
+    try { await handler(Object.fromEntries(new FormData(f))); msg.textContent = okText; msg.classList.add("ok"); onOk && onOk(); }
+    catch (err) { msg.textContent = err.message; msg.classList.add("err"); }
+    btn.disabled = false;
+  });
+}

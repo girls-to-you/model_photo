@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Create account — Aurelia</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/main.css"></head><body><main><div class="wrap">
+<form class="form" id="f"><h1 style="font-size:2rem">Create account</h1><label>Username<input name="username" type="text" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" autocomplete="username"></label><label>Email<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>
+<button class="btn primary" type="submit">Create account</button><p class="msg" data-msg></p><p class="muted">Already registered? <a href="login.html">Sign in</a></p></form>
+</div></main><script type="module">import{mountLayout}from"../assets/js/layout.js";mountLayout("","");import("../assets/js/auth.js").then(a=>a.bindForm("f",async d=>{if(d.password!==d.confirm)throw new Error("Passwords do not match.");await a.signUp(d)},"Check your email to confirm your account."))</script></body></html>

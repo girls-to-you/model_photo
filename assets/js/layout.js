@@ -11,4 +11,11 @@ export function mountLayout(active, root = "") {
   f.innerHTML = `<div class="wrap"><span>© ${new Date().getFullYear()} ${SITE.name}. All characters and images are AI-generated. The model is fictional.</span>
   <nav><a href="${root}legal/privacy.html">Privacy</a><a href="${root}legal/terms.html">Terms</a><a href="${root}legal/refunds.html">Refunds</a></nav></div>`;
   document.body.append(f);
+  // Show who is signed in (read from the Supabase session; nothing is trusted from it for money).
+  import("./auth.js").then(async a => {
+    const u = await a.getUser(); if (!u) return;
+    const box = nav.querySelector(".wrap > a.btn");
+    box.outerHTML = `<span class="muted">${(u.user_metadata && u.user_metadata.username) || u.email}</span> <button class="btn" id="signout">Sign out</button>`;
+    nav.querySelector("#signout").onclick = async () => { await a.signOut(); location.href = root || "./"; };
+  }).catch(() => {});
 }

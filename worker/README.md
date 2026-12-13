@@ -15,6 +15,7 @@ JWT перевіряється на сервері для кожного зап�
 
 ## 3. SQL
 У Supabase SQL Editor виконайте по черзі: `supabase/migrations/20261213010000_refund.sql` (якщо `..._init.sql` ще не виконано, спершу його).
+Після нього: `20261213020000_hardening.sql`, потім `20261213030000_purchase_guard.sql` (захист покупки: фото без оригіналу або неактивне купити неможливо, гроші не списуються).
 
 ## 4. Розгортання коду
 **Варіант A (без термінала):** Cloudflare → Workers → model-photo → Settings → Builds → Connect → ваш репозиторій `model_photo`, Root directory: `worker`, Deploy command: `npx wrangler deploy`. Кожен push у `main` розгортатиме Worker.

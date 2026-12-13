@@ -1,0 +1,255 @@
+diff -ruN -x node_modules clean/supabase/migrations/20261213030000_purchase_guard.sql mp/supabase/migrations/20261213030000_purchase_guard.sql
+--- supabase/migrations/20261213030000_purchase_guard.sql	1970-01-01 00:00:00.000000000 +0000
++++ supabase/migrations/20261213030000_purchase_guard.sql	2026-12-13 10:29:33.576716574 +0000
+@@ -0,0 +1,45 @@
++-- Purchase guard: a photo can be bought only if it is active AND has an original to deliver.
++-- Before this migration purchase_photo charged the user even when photos.original_path IS NULL
++-- (all seeded rows start that way), so the buyer paid and then got 404 on delivery.
++--
++-- Everything runs in ONE transaction (the function body): any raised exception rolls back the
++-- whole call, so no purchase row, no debit and no journal entry can be left behind.
++-- Money still moves only through _apply_balance.
++--
++-- Lock order: wallet row (FOR UPDATE) -> photo row (FOR SHARE).
++--   * the wallet lock serialises concurrent purchases/charges of the same user, so a double click
++--     cannot debit twice (the second call waits, then sees the purchase and raises already_purchased);
++--   * FOR SHARE on the photo row makes a concurrent admin UPDATE (deactivate / clear original_path)
++--     wait until this purchase commits, and makes this purchase see the latest committed state.
++--   Nothing else takes these two locks in the opposite order, so there is no deadlock.
++--
++-- Errors (mapped by the Worker):
++--   photo_not_found    - no such photo, or it is not active (inactive photos are indistinguishable from missing)
++--   photo_unavailable  - active, but no original file is attached yet
++--   already_purchased  - the user already owns it (checked BEFORE availability, so an owner is never
++--                        confused by a later deactivation and is never charged twice)
++--   insufficient_balance / wallet_not_found - unchanged
++create or replace function public.purchase_photo(p_user uuid, p_photo uuid) returns jsonb
++language plpgsql security definer set search_path = public as $$
++declare v_price bigint; v_active boolean; v_orig text; v_pid uuid; v_bal bigint;
++begin
++  perform 1 from wallets where user_id = p_user for update;      -- serialises this user's money operations
++  if not found then raise exception 'wallet_not_found'; end if;
++
++  if exists (select 1 from purchases where user_id = p_user and photo_id = p_photo) then
++    raise exception 'already_purchased';
++  end if;
++
++  select price_cents, is_active, original_path into v_price, v_active, v_orig
++    from photos where id = p_photo for share;
++  if not found or not v_active then raise exception 'photo_not_found'; end if;
++  if v_orig is null or btrim(v_orig) = '' then raise exception 'photo_unavailable'; end if;
++
++  insert into purchases (user_id, photo_id, amount_cents) values (p_user, p_photo, v_price) returning id into v_pid;
++  v_bal := _apply_balance(p_user, -v_price, 'photo_purchase', v_pid, null);   -- raises insufficient_balance -> everything rolls back
++  return jsonb_build_object('purchase_id', v_pid, 'balance_cents', v_bal);
++end $$;
++
++-- create or replace keeps the existing ACL; restate it so this migration is self-contained and idempotent.
++revoke all on function public.purchase_photo(uuid, uuid) from public, anon, authenticated;
++grant execute on function public.purchase_photo(uuid, uuid) to service_role;
+diff -ruN -x node_modules clean/tests/admin_upload.test.mts mp/tests/admin_upload.test.mts
+--- tests/admin_upload.test.mts	1970-01-01 00:00:00.000000000 +0000
++++ tests/admin_upload.test.mts	2026-12-13 10:30:07.720718603 +0000
+@@ -0,0 +1,58 @@
++// Run: node --experimental-transform-types --no-warnings tests/admin_upload.test.mts   (Node 22+; same .ts-import copy trick as the other worker tests, see worker/README.md)
++import worker from "../worker/src/index.ts";
++const U = "00000000-0000-0000-0000-00000000000a", EXISTING = "11111111-1111-1111-1111-111111111111", MISSING = "99999999-9999-9999-9999-999999999999", SECRET = "sb_secret_TOPSECRET";
++const puts: string[] = [], deletes: string[] = []; let patches = 0, patchReturns: unknown[] = [{ id: EXISTING }], admin = true, rpcError: string | null = null, priorPath: string | null = null; const logs: string[] = [];
++const R2 = { put: async (k: string) => { puts.push(k); }, delete: async (k: string) => { deletes.push(k); }, get: async () => null };
++const env: any = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY: "pub", SUPABASE_SERVICE_ROLE_KEY: SECRET, ALLOWED_ORIGIN: "https://girls-to-you.github.io", FILE_SIGNING_SECRET: "s", R2_PRIVATE: R2 };
++const ok = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s });
++(globalThis as any).fetch = async (u: string, init: any = {}) => {
++  const url = String(u);
++  if (url.includes("/auth/v1/user")) return init.headers.Authorization === "Bearer good" ? ok({ id: U }) : ok({}, 401);
++  if (url.includes("/profiles?")) return ok([{ is_admin: admin }]);
++  if (url.includes("/rpc/purchase_photo")) return rpcError ? ok({ message: rpcError }, 400) : ok({ purchase_id: "p", balance_cents: 450 });
++  if (url.includes(`/photos?id=eq.${EXISTING}&select=id,original_path`)) return ok([{ id: EXISTING, original_path: priorPath }]);
++  if (url.includes("/photos?id=eq.") && url.includes("select=id,original_path")) return ok([]);   // unknown id
++  if (url.includes("/photos?id=eq.") && init.method === "PATCH") { patches++; return ok(patchReturns); }
++  return ok([]);
++};
++for (const k of ["log", "error"] as const) console[k] = (...a: unknown[]) => { logs.push(a.join(" ")); };
++const put = (id: string, ct = "image/jpeg", token = "good") => worker.fetch(new Request("https://w.dev/api/admin/photos/" + id + "/original", { method: "PUT", body: "IMG", headers: { Authorization: "Bearer " + token, "Content-Type": ct, "Content-Length": "3" } }), env);
++const buy = () => worker.fetch(new Request("https://w.dev/api/photos/purchase", { method: "POST", body: JSON.stringify({ photo_id: EXISTING }), headers: { Authorization: "Bearer good" } }), env);
++const reset = () => { puts.length = 0; deletes.length = 0; patches = 0; patchReturns = [{ id: EXISTING }]; priorPath = null; };
++let fails = 0; const t = (name: string, c: boolean) => { if (!c) fails++; process.stdout.write((c ? "ok   " : "FAIL ") + name + "\n"); };
++
++// --- upload of an original ---
++reset(); let r = await put(MISSING); let b: any = await r.json();
++t("upload for unknown photo id -> 404 not_found", r.status === 404 && b.error === "not_found");
++t("...nothing written to R2", puts.length === 0);
++t("...no database update attempted", patches === 0);
++t("...no orphan to clean up (no delete call)", deletes.length === 0);
++
++reset(); r = await put(EXISTING); b = await r.json();
++t("upload for existing photo -> 200 with key", r.status === 200 && b.original_path === `photos/${EXISTING}/original`);
++t("...file written once to the expected key, DB updated once", puts.length === 1 && puts[0] === `photos/${EXISTING}/original` && patches === 1 && deletes.length === 0);
++
++reset(); patchReturns = []; r = await put(EXISTING);
++t("photo vanished during upload -> 404 and the new file is removed", r.status === 404 && puts.length === 1 && deletes.length === 1 && deletes[0] === `photos/${EXISTING}/original`);
++
++reset(); priorPath = `photos/${EXISTING}/original`; patchReturns = []; r = await put(EXISTING);
++t("failure while REPLACING an existing original never deletes the old file", r.status === 404 && deletes.length === 0);
++
++reset(); r = await put(EXISTING, "text/html");
++t("wrong content type -> 400, nothing written", r.status === 400 && puts.length === 0 && patches === 0);
++reset(); r = await put("not-a-uuid");
++t("malformed id -> 400, nothing written", r.status === 400 && puts.length === 0);
++reset(); admin = false; r = await put(EXISTING);
++t("non-admin -> 403, nothing written", r.status === 403 && puts.length === 0 && patches === 0); admin = true;
++reset(); r = await put(EXISTING, "image/jpeg", "bad");
++t("bad token -> 401, nothing written", r.status === 401 && puts.length === 0);
++
++// --- purchase error mapping (the SQL itself is covered by tests/db_purchase_guard_test.sql) ---
++rpcError = "photo_unavailable"; r = await buy(); b = await r.json();
++t("photo without original -> 409 photo_unavailable", r.status === 409 && b.error === "photo_unavailable");
++rpcError = "photo_not_found"; r = await buy(); t("inactive/unknown photo -> 404 not_found", r.status === 404);
++rpcError = "already_purchased"; r = await buy(); t("repeat purchase -> 409 already_purchased", r.status === 409 && (await r.json()).error === "already_purchased");
++rpcError = null; r = await buy(); t("purchase ok -> 201", r.status === 201);
++
++t("service key never logged", !logs.some((l) => l.includes(SECRET)));
++process.stdout.write(fails ? `\n${fails} FAILED\n` : "\nall passed\n"); process.exit(fails ? 1 : 0);
+diff -ruN -x node_modules clean/tests/db_purchase_guard_test.sql mp/tests/db_purchase_guard_test.sql
+--- tests/db_purchase_guard_test.sql	1970-01-01 00:00:00.000000000 +0000
++++ tests/db_purchase_guard_test.sql	2026-12-13 10:29:48.228717445 +0000
+@@ -0,0 +1,68 @@
++-- Run on a scratch database after ALL migrations (incl. 20261213030000_purchase_guard.sql). Rolled back at the end.
++begin;
++create function pg_temp.fails(q text, msg text) returns void language plpgsql as $$
++begin
++  begin execute q; exception when others then
++    if sqlerrm like '%' || msg || '%' then return; end if;
++    raise exception 'FAIL: "%" raised "%" (expected "%")', q, sqlerrm, msg;
++  end;
++  raise exception 'FAIL: "%" did not fail', q;
++end $$;
++create function pg_temp.eq(a anyelement, b anyelement, name text) returns void language plpgsql as $$
++begin if a is distinct from b then raise exception 'FAIL %: % <> %', name, a, b; end if; raise notice 'ok  %', name; end $$;
++
++insert into auth.users values ('00000000-0000-0000-0000-0000000000d1','{"username":"buyer1"}'), ('00000000-0000-0000-0000-0000000000d2','{"username":"buyer2"}');
++update wallets set balance_cents = 1000 where user_id = '00000000-0000-0000-0000-0000000000d1';
++update wallets set balance_cents = 1000 where user_id = '00000000-0000-0000-0000-0000000000d2';
++
++insert into photos (id, slug, title, tier, price_cents, original_path, is_active) values
++ ('aaaaaaaa-0000-0000-0000-000000000001','g-no-orig','No original','regular',50,null,true),
++ ('aaaaaaaa-0000-0000-0000-000000000002','g-blank','Blank original','regular',50,'   ',true),
++ ('aaaaaaaa-0000-0000-0000-000000000003','g-inactive','Inactive','premium',250,'photos/x/original',false),
++ ('aaaaaaaa-0000-0000-0000-000000000004','g-ok','Good','regular',50,'photos/ok/original',true);
++
++-- 1. no original -> cannot be bought, nothing charged
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000001')$q$, 'photo_unavailable');
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000002')$q$, 'photo_unavailable');
++-- 2. inactive -> cannot be bought (looks like "not found")
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000003')$q$, 'photo_not_found');
++-- 3. unknown id
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-00000000ffff')$q$, 'photo_not_found');
++-- 4. money untouched, no records left behind
++select pg_temp.eq((select balance_cents from wallets where user_id='00000000-0000-0000-0000-0000000000d1'), 1000::bigint, 'balance unchanged after rejected purchases');
++select pg_temp.eq((select count(*) from purchases where user_id='00000000-0000-0000-0000-0000000000d1')::int, 0, 'no purchase rows after rejected purchases');
++select pg_temp.eq((select count(*) from transactions where user_id='00000000-0000-0000-0000-0000000000d1')::int, 0, 'no journal rows after rejected purchases');
++
++-- 5. success with an original: charged exactly once, journal written
++select pg_temp.eq((purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000004')->>'balance_cents')::bigint, 950::bigint, 'purchase with original debits the price');
++select pg_temp.eq((select count(*) from purchases where user_id='00000000-0000-0000-0000-0000000000d1')::int, 1, 'one purchase row');
++select pg_temp.eq((select count(*) from transactions where user_id='00000000-0000-0000-0000-0000000000d1' and transaction_type='photo_purchase' and amount_cents=-50)::int, 1, 'one journal row, -50');
++
++-- 6. repeat purchase: refused, no second debit
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000004')$q$, 'already_purchased');
++select pg_temp.eq((select balance_cents from wallets where user_id='00000000-0000-0000-0000-0000000000d1'), 950::bigint, 'repeat purchase did not charge again');
++select pg_temp.eq((select count(*) from purchases where user_id='00000000-0000-0000-0000-0000000000d1')::int, 1, 'still one purchase row');
++select pg_temp.eq((select count(*) from transactions where user_id='00000000-0000-0000-0000-0000000000d1')::int, 1, 'still one journal row');
++
++-- 7. the owner is not affected when the photo is later deactivated / loses its original: still "already_purchased", never charged
++update photos set is_active = false where id = 'aaaaaaaa-0000-0000-0000-000000000004';
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000004')$q$, 'already_purchased');
++update photos set is_active = true, original_path = null where id = 'aaaaaaaa-0000-0000-0000-000000000004';
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000004')$q$, 'already_purchased');
++-- ...and a different buyer can no longer buy it, with no charge
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d2','aaaaaaaa-0000-0000-0000-000000000004')$q$, 'photo_unavailable');
++select pg_temp.eq((select balance_cents from wallets where user_id='00000000-0000-0000-0000-0000000000d2'), 1000::bigint, 'second buyer not charged for an unavailable photo');
++select pg_temp.eq((select balance_cents from wallets where user_id='00000000-0000-0000-0000-0000000000d1'), 950::bigint, 'owner balance still 950');
++
++-- 8. insufficient balance still rolls everything back
++update photos set original_path = 'photos/ok/original' where id = 'aaaaaaaa-0000-0000-0000-000000000004';
++update wallets set balance_cents = 10 where user_id = '00000000-0000-0000-0000-0000000000d2';
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d2','aaaaaaaa-0000-0000-0000-000000000004')$q$, 'insufficient_balance');
++select pg_temp.eq((select count(*) from purchases where user_id='00000000-0000-0000-0000-0000000000d2')::int, 0, 'no purchase row after insufficient balance');
++select pg_temp.eq((select balance_cents from wallets where user_id='00000000-0000-0000-0000-0000000000d2'), 10::bigint, 'balance unchanged after insufficient balance');
++
++-- 9. privileges unchanged: only service_role may call it
++set local role authenticated; set local request.sub = '00000000-0000-0000-0000-0000000000d1';
++select pg_temp.fails($q$select purchase_photo('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-000000000004')$q$, 'permission denied');
++reset role;
++rollback;
+diff -ruN -x node_modules clean/tests/local_supabase_stub.sql mp/tests/local_supabase_stub.sql
+--- tests/local_supabase_stub.sql	1970-01-01 00:00:00.000000000 +0000
++++ tests/local_supabase_stub.sql	2026-12-13 10:30:15.860584621 +0000
+@@ -0,0 +1,20 @@
++-- ONLY for a throw-away LOCAL Postgres (never run this against Supabase): minimal stand-in for what the
++-- migrations and tests expect from Supabase: roles, auth.users, auth.uid(), and Supabase's default grants.
++-- Usage on an empty scratch database:
++--   psql -f tests/local_supabase_stub.sql
++--   psql -f supabase/migrations/<each file in order>      (if your Postgres lacks pgcrypto, drop the "create extension" line in a COPY;
++--                                                          gen_random_uuid() is built in since PG 13)
++--   psql -f tests/db_test.sql ; psql -f tests/db_refund_test.sql ; psql -f tests/db_hardening_test.sql ; psql -f tests/db_purchase_guard_test.sql
++create schema if not exists auth;
++do $$ begin
++  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
++  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
++  if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
++end $$;
++create table if not exists auth.users (id uuid primary key, raw_user_meta_data jsonb);
++create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.sub', true), '')::uuid $$;
++grant usage on schema public, auth to anon, authenticated, service_role;
++grant execute on function auth.uid() to anon, authenticated, service_role;
++alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
++alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
++alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+diff -ruN -x node_modules clean/worker/README.md mp/worker/README.md
+--- worker/README.md	2026-12-13 09:47:09.000000000 +0000
++++ worker/README.md	2026-12-13 10:30:15.857283951 +0000
+@@ -15,6 +15,7 @@
+ 
+ ## 3. SQL
+ У Supabase SQL Editor виконайте по черзі: `supabase/migrations/20261213010000_refund.sql` (якщо `..._init.sql` ще не виконано, спершу його).
++Після нього: `20261213020000_hardening.sql`, потім `20261213030000_purchase_guard.sql` (захист покупки: фото без оригіналу або неактивне купити неможливо, гроші не списуються).
+ 
+ ## 4. Розгортання коду
+ **Варіант A (без термінала):** Cloudflare → Workers → model-photo → Settings → Builds → Connect → ваш репозиторій `model_photo`, Root directory: `worker`, Deploy command: `npx wrangler deploy`. Кожен push у `main` розгортатиме Worker.
+diff -ruN -x node_modules clean/worker/src/index.ts mp/worker/src/index.ts
+--- worker/src/index.ts	2026-12-13 09:26:40.000000000 +0000
++++ worker/src/index.ts	2026-12-13 10:29:54.734610364 +0000
+@@ -126,9 +126,19 @@
+       if (!isUuid(g[1])) throw new HttpError(400, "invalid", "Invalid photo id.");
+       const ct = req.headers.get("Content-Type") ?? "";
+       if (!/^image\/(jpeg|png|webp)$/.test(ct) || Number(req.headers.get("Content-Length") ?? MAX_UPLOAD + 1) > MAX_UPLOAD) throw new HttpError(400, "invalid", "Send a JPEG/PNG/WebP under 100 MB.");
+-      const key = `photos/${g[1]}/original`;
+-      await need(env).put(key, req.body, { httpMetadata: { contentType: ct } });
+-      await db(env, `photos?id=eq.${g[1]}`, { method: "PATCH", body: JSON.stringify({ original_path: key }) });
++      const key = `photos/${g[1]}/original`, bucket = need(env);
++      // The photo record must exist BEFORE anything is written to R2 (no orphaned files for unknown ids).
++      const prior = await db(env, `photos?id=eq.${g[1]}&select=id,original_path`);
++      if (!prior.length) throw new HttpError(404, "not_found", "Photo not found. Create the photo record first.");
++      const replacing = prior[0].original_path === key;   // an object already lives at this key: never delete it on failure
++      try {
++        await bucket.put(key, req.body, { httpMetadata: { contentType: ct } });
++        const upd = await db(env, `photos?id=eq.${g[1]}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ original_path: key }) });
++        if (!upd.length) throw new HttpError(404, "not_found", "Photo not found.");   // removed while uploading
++      } catch (e) {
++        if (!replacing) { try { await bucket.delete(key); } catch { console.error("r2_cleanup_failed"); } }   // leave no orphan behind
++        throw e;
++      }
+       return json({ original_path: key });
+     }
+     if ((g = /^\/api\/admin\/custom-orders\/([^/]+)\/upload$/.exec(path)) && m === "POST") {   // body = the finished file
+diff -ruN -x node_modules clean/worker/src/lib.ts mp/worker/src/lib.ts
+--- worker/src/lib.ts	2026-12-13 09:26:40.000000000 +0000
++++ worker/src/lib.ts	2026-12-13 10:29:50.385294535 +0000
+@@ -23,6 +23,7 @@
+   insufficient_balance: [402, "insufficient_balance", "Not enough balance."],
+   already_purchased: [409, "already_purchased", "You already own this photo."],
+   photo_not_found: [404, "not_found", "Photo not found."],
++  photo_unavailable: [409, "photo_unavailable", "This photo is not available for purchase yet."],
+   order_not_found: [404, "not_found", "Order not found."],
+   forbidden: [403, "forbidden", "Not allowed."],
+   not_refundable: [409, "not_refundable", "This order can no longer be refunded."],

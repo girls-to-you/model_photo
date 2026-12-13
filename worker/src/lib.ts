@@ -23,6 +23,7 @@ const DB_ERRORS: Record<string, [number, string, string]> = {
   insufficient_balance: [402, "insufficient_balance", "Not enough balance."],
   already_purchased: [409, "already_purchased", "You already own this photo."],
   photo_not_found: [404, "not_found", "Photo not found."],
+  photo_unavailable: [409, "photo_unavailable", "This photo is not available for purchase yet."],
   order_not_found: [404, "not_found", "Order not found."],
   forbidden: [403, "forbidden", "Not allowed."],
   not_refundable: [409, "not_refundable", "This order can no longer be refunded."],

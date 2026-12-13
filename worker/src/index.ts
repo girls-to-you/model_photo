@@ -126,9 +126,19 @@ async function route(req: Request, env: Env): Promise<Response> {
       if (!isUuid(g[1])) throw new HttpError(400, "invalid", "Invalid photo id.");
       const ct = req.headers.get("Content-Type") ?? "";
       if (!/^image\/(jpeg|png|webp)$/.test(ct) || Number(req.headers.get("Content-Length") ?? MAX_UPLOAD + 1) > MAX_UPLOAD) throw new HttpError(400, "invalid", "Send a JPEG/PNG/WebP under 100 MB.");
-      const key = `photos/${g[1]}/original`;
-      await need(env).put(key, req.body, { httpMetadata: { contentType: ct } });
-      await db(env, `photos?id=eq.${g[1]}`, { method: "PATCH", body: JSON.stringify({ original_path: key }) });
+      const key = `photos/${g[1]}/original`, bucket = need(env);
+      // The photo record must exist BEFORE anything is written to R2 (no orphaned files for unknown ids).
+      const prior = await db(env, `photos?id=eq.${g[1]}&select=id,original_path`);
+      if (!prior.length) throw new HttpError(404, "not_found", "Photo not found. Create the photo record first.");
+      const replacing = prior[0].original_path === key;   // an object already lives at this key: never delete it on failure
+      try {
+        await bucket.put(key, req.body, { httpMetadata: { contentType: ct } });
+        const upd = await db(env, `photos?id=eq.${g[1]}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ original_path: key }) });
+        if (!upd.length) throw new HttpError(404, "not_found", "Photo not found.");   // removed while uploading
+      } catch (e) {
+        if (!replacing) { try { await bucket.delete(key); } catch { console.error("r2_cleanup_failed"); } }   // leave no orphan behind
+        throw e;
+      }
       return json({ original_path: key });
     }
     if ((g = /^\/api\/admin\/custom-orders\/([^/]+)\/upload$/.exec(path)) && m === "POST") {   // body = the finished file

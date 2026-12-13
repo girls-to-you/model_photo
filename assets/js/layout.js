@@ -10,7 +10,7 @@ export function mountLayout(active, root = "") {
   <a class="btn navbal navbal-m" href="${root}wallet.html" hidden>Balance: …</a>
   <button class="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
   <div class="menu" id="menu"><ul>${links.map(([h,t])=>`<li><a href="${root || (h ? "" : "./")}${h}"${h===active?' aria-current="page"':''}>${t}</a></li>`).join("")}</ul>
-  <div class="acct"><a class="btn" href="${root}login.html">Sign in</a></div></div></div>`;
+  <div class="acct"><a class="btn" href="${root}login.html">Sign in</a><a class="btn primary" href="${root}register.html">Create account</a></div></div></div>`;
   document.body.prepend(nav);
   // Mobile menu: opens/closes with the burger, closes on Escape, outside tap or a link tap.
   const burger = nav.querySelector(".burger");

@@ -4,7 +4,7 @@ import { mountLayout } from "../layout.js";
 import { api } from "../api.js";
 import { getToken } from "../auth.js";
 import { API_BASE } from "../config.js";
-import { loadFree } from "../catalog.js";
+import { loadFreeAll as loadFree } from "../catalog.js";
 mountLayout("admin.html", "");
 const $ = (id) => document.getElementById(id);
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };

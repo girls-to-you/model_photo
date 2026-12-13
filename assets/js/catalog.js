@@ -6,12 +6,14 @@ export const FREE_PHOTOS = Array.from({ length: 10 }, (_, i) => ({ id: `free-${p
 // Free samples can be replaced from admin.html. The Worker lists which slots have a replacement; the others keep the static file.
 const exists = src => new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = src; });
 const onlyExisting = list => Promise.all(list.map(p => p.image.startsWith("http") ? true : exists(p.image))).then(ok => list.filter((_, i) => ok[i]));
-export async function loadFree() {
+export async function loadFree() { return onlyExisting(await loadFreeAll()); }
+/** All 10 slots (admin needs the empty ones too, to upload into them). */
+export async function loadFreeAll() {
   try {
     const r = await fetch(`${API_BASE}/api/free`); if (!r.ok) throw 0;
     const o = (await r.json()).overrides || {};
-    return await onlyExisting(FREE_PHOTOS.map((p, i) => o[i + 1] ? { ...p, image: `${API_BASE}/api/free/${i + 1}?v=${encodeURIComponent(o[i + 1])}` } : p));
-  } catch { return onlyExisting(FREE_PHOTOS); }
+    return (FREE_PHOTOS.map((p, i) => o[i + 1] ? { ...p, image: `${API_BASE}/api/free/${i + 1}?v=${encodeURIComponent(o[i + 1])}` } : p));
+  } catch { return FREE_PHOTOS; }
 }
 export const usd = c => c === 0 ? "Free" : "$" + (c / 100).toFixed(2); // display only
 

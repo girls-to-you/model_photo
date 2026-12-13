@@ -10,6 +10,8 @@ const ok = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s 
   if (url.includes("/rpc/purchase_photo")) return rpcError ? ok({ message: rpcError }, 400) : ok({ purchase_id: "p", balance_cents: 750 });
   if (url.includes("/wallets?")) return ok([{ balance_cents: 1234 }]);
   if (url.includes("/profiles?")) return ok([{ is_admin: admin }]);
+  if (url.endsWith("/rest/v1/photos") && init.method === "POST") return ok({ code: "23505", message: "duplicate key" }, 409);
+  if (url.includes("/rpc/create_custom_order")) return ok({ id: P, balance_cents: 0, existing: true });
   return ok([]);
 };
 for (const k of ["log", "error"] as const) console[k] = (...a: unknown[]) => { logs.push(a.join(" ")); };
@@ -31,5 +33,7 @@ r = await call("/api/photos/access?photo_id=" + P, {}, "good"); t("access withou
 r = await call("/api/admin/photos", { method: "POST", body: "{}" }, "good"); t("non-admin -> 403", r.status === 403);
 r = await call("/api/deposits/create", { method: "POST" }, "good"); t("deposits not implemented -> 501", r.status === 501);
 r = await call("/api/files?t=garbage"); t("forged file token -> 403", r.status === 403);
+admin = true; r = await call("/api/admin/photos", { method: "POST", body: JSON.stringify({ slug: "a", title: "t", tier: "premium", price_cents: 250 }) }, "good"); t("duplicate slug -> 409 (not 500)", r.status === 409); admin = false;
+r = await call("/api/custom-orders/create", { method: "POST" }, "good"); t("repeat order create returns existing, 200", r.status === 200 && (await r.json()).existing === true);
 t("service key never logged", !logs.some((l) => l.includes(SECRET)));
-console.log(fails ? `\n${fails} FAILED` : "\nall passed"); process.exit(fails ? 1 : 0);
+process.stdout.write(fails ? `\n${fails} FAILED\n` : "\nall passed\n"); process.exit(fails ? 1 : 0);

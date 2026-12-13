@@ -14,7 +14,7 @@ begin if a is distinct from b then raise exception 'FAIL %: % <> %', name, a, b;
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a','{"username":"alice"}'), ('00000000-0000-0000-0000-00000000000b','{"username":"bob"}');
 select pg_temp.eq((select count(*) from wallets)::int, 2, 'signup creates profile+wallet');
 select pg_temp.eq((select username_available('ALICE')), false, 'username unique, case-insensitive');
-insert into photos (id, slug, title, tier, price_cents, original_path) values ('11111111-1111-1111-1111-111111111111','prem-01','P','premium',250,'secret/key.jpg');
+insert into photos (id, slug, title, tier, price_cents, original_path) values ('11111111-1111-1111-1111-111111111111','zz-test','P','premium',250,'secret/key.jpg');
 insert into deposit_orders (id,user_id,amount_cents,expected_usdt_amount,wallet_address,expires_at)
  values ('22222222-2222-2222-2222-222222222222','00000000-0000-0000-0000-00000000000a',1000,10000123,'T...',now()+interval '1 hour');
 select pg_temp.fails($q$insert into deposit_orders (user_id,amount_cents,expected_usdt_amount,wallet_address,expires_at) values ('00000000-0000-0000-0000-00000000000b',1000,10000123,'T',now()+interval '1h')$q$, 'deposit_orders_active_amount_key');

@@ -88,7 +88,10 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (path === "/api/photos/purchased" && m === "GET")
     return json({ purchases: await db(env, `purchases?user_id=eq.${user.id}&select=id,amount_cents,created_at,photos(id,slug,title,category,tier,preview_path)&order=created_at.desc`) });
 
-  if (path === "/api/custom-orders/create" && m === "POST") return json(await rpc(env, "create_custom_order", { p_user: user.id }), 201);
+  if (path === "/api/custom-orders/create" && m === "POST") {
+    const r = await rpc(env, "create_custom_order", { p_user: user.id });   // returns the existing unpaid-brief order instead of charging twice
+    return json(r, r.existing ? 200 : 201);
+  }
   if (path === "/api/custom-orders" && m === "GET")
     return json({ orders: (await db(env, `custom_orders?user_id=eq.${user.id}&select=${ORDER_COLS}&order=created_at.desc`)).map(orderView) });
   if ((g = /^\/api\/custom-orders\/([^/]+)$/.exec(path)) && m === "GET") {

@@ -34,6 +34,7 @@ export async function db(env: Env, path: string, init: RequestInit = {}): Promis
   const text = await r.text();
   const body = text ? JSON.parse(text) : null;
   if (!r.ok) {
+    if (body?.code === "23505") throw new HttpError(409, "conflict", "This value already exists.");   // unique violation
     const known = DB_ERRORS[body?.message];
     if (known) throw new HttpError(...known);
     console.error("db_error", r.status, body?.code);   // code only: never log bodies or keys

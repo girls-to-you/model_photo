@@ -1,23 +1,26 @@
-// TEMPORARY layout data. Replaced by a Supabase query (photos table) at Stage 2.
-// Prices in cents: free 0, standard 50, premium 250.
-import { api, ApiError } from "./api.js";
+// Free samples are static files. Paid photos come from Supabase (table photos, public columns only; original_path is never readable).
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+import { api } from "./api.js";
 const pad = n => String(n).padStart(2, "0");
-const make = (tier, prefix, titles, category, desc, price) =>
-  titles.map((title, i) => ({ id: `${prefix}${pad(i + 1)}`, title, description: desc, category, price_cents: price, tier, image: `assets/photos/${tier}/${prefix}${pad(i + 1)}.jpg` }));
-export const DEMO_PHOTOS = [
-  ...make("free", "free-", Array.from({ length: 10 }, (_, i) => `Sample ${i + 1}`), "Free", "Free sample", 0),
-  ...make("regular", "reg-", ["Morning coffee","City at dusk","Summer dress","By the window","Autumn park","Library","Waterfront","Rainy day"], "Everyday", "Standard photo from the series", 50),
-  ...make("premium", "prem-", ["Evening look","Golden hour","Studio, silk","Winter collection","Runway","Night boulevard"], "Premium series", "High resolution, no watermark", 250),
-];
+export const FREE_PHOTOS = Array.from({ length: 10 }, (_, i) => ({ id: `free-${pad(i + 1)}`, title: `Sample ${i + 1}`, description: "Free sample", category: "Free", price_cents: 0, tier: "free", image: `assets/photos/free/free-${pad(i + 1)}.jpg` }));
 export const usd = c => c === 0 ? "Free" : "$" + (c / 100).toFixed(2); // display only
+
+let paid;
+/** Returns the active paid photos, or null if the catalog could not be loaded. */
+export function loadPaid() {
+  paid ||= fetch(`${SUPABASE_URL}/rest/v1/photos?select=id,slug,title,description,category,tier,price_cents,preview_path&is_active=eq.true&order=created_at`, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } })
+    .then(r => r.ok ? r.json() : Promise.reject(new Error("catalog")))
+    .then(rows => rows.map(p => ({ ...p, image: p.preview_path || `assets/photos/${p.tier}/${p.slug}.jpg` })))   // preview = pre-blurred teaser
+    .catch(() => null);
+  return paid;
+}
 const LOCK = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
-// For paid items the file in the repo MUST be a pre-blurred low-res version (see tools/make_blurred.py).
-// The original lives only in private storage; CSS blur alone would not protect it.
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 export function cardHTML(p) {
   const free = p.price_cents === 0;
-  return `<article class="card ${free ? "" : "locked"}" data-id="${p.id}"><div class="thumb"><img src="${p.image}" alt="${p.title}" loading="lazy" onerror="this.remove()">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
-  <div class="card-body"><span class="tag">${p.category}</span><h3>${p.title}</h3>
-  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<a class="btn" href="${p.image}" download>Download</a>` : `<button class="btn primary" data-unlock="${p.id}">Unlock</button>`}</div></div></article>`;
+  return `<article class="card ${free ? "" : "locked"}"><div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy" onerror="this.remove()">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
+  <div class="card-body"><span class="tag">${esc(p.category)}</span><h3>${esc(p.title)}</h3>
+  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<a class="btn" href="${esc(p.image)}" download>Download</a>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
 }
 function modal(html) {
   const m = document.createElement("div"); m.className = "modal";
@@ -26,20 +29,25 @@ function modal(html) {
   document.body.append(m); return m;
 }
 async function unlock(p) {
-  const m = modal(`<h3>Unlock “${p.title}”</h3><p class="muted">${usd(p.price_cents)} will be taken from your balance.</p><p class="msg" data-m></p><div class="row"><button class="btn primary" data-go>Unlock for ${usd(p.price_cents)}</button><button class="btn" data-close>Cancel</button></div>`);
+  const m = modal(`<h3>Unlock “${esc(p.title)}”</h3><p class="muted">${usd(p.price_cents)} will be taken from your balance.</p><p class="msg" data-m></p><div class="row"><button class="btn primary" data-go>Unlock for ${usd(p.price_cents)}</button><button class="btn" data-close>Cancel</button></div>`);
   const msg = m.querySelector("[data-m]");
-  const show = url => { m.querySelector(".modal-box").innerHTML = `<img class="full" src="${url}" alt="${p.title}"><div class="row"><a class="btn" href="${url}" download>Download</a><button class="btn" data-close>Close</button></div>`; };
+  const show = url => { m.querySelector(".modal-box").innerHTML = `<img class="full" src="${esc(url)}" alt="${esc(p.title)}"><div class="row"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open full size</a><button class="btn" data-close>Close</button></div>`; };
+  const access = async () => show((await api(`/api/photos/access?photo_id=${encodeURIComponent(p.id)}`)).url);
   m.querySelector("[data-go]").addEventListener("click", async e => {
     e.target.disabled = true; msg.textContent = "Checking your balance…"; msg.className = "msg";
-    try { show((await api("/api/photos/purchase", { method: "POST", body: { photo_id: p.id } })).url); }
-    catch (err) {
-      if (err.code === "already_purchased") { try { return show((await api(`/api/photos/access?photo_id=${encodeURIComponent(p.id)}`)).url); } catch (e2) { err = e2; } }
+    try {
+      const r = await api("/api/photos/purchase", { method: "POST", body: { photo_id: p.id } });
+      if (r.url) show(r.url); else await access();        // paid, but link not issued in the same call: fetch it
+    } catch (err) {
+      if (err.code === "already_purchased") { try { return await access(); } catch (e2) { err = e2; } }
       if (err.code === "auth") { location.href = "login.html"; return; }
       msg.textContent = err.code === "insufficient_balance" ? "Not enough balance. Top up and try again." : err.message; msg.className = "msg err"; e.target.disabled = false;
     }
   });
 }
 export function mountGrid(el, photos) {
+  if (photos === null) { el.innerHTML = `<p class="muted">Could not load photos. Please try again later.</p>`; return; }
+  if (!photos.length) { el.innerHTML = `<p class="muted">New photos are coming soon.</p>`; return; }
   el.innerHTML = photos.map(cardHTML).join("");
-  el.addEventListener("click", e => { const b = e.target.closest("[data-unlock]"); if (b) unlock(photos.find(p => p.id === b.dataset.unlock)); });
+  el.onclick = e => { const b = e.target.closest("[data-unlock]"); if (b) unlock(photos.find(p => p.id === b.dataset.unlock)); };
 }

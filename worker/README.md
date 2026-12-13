@@ -1,11 +1,11 @@
-# Worker `ai-photo-store-api` — розгортання та перевірка
+# Worker `model-photo` — розгортання та перевірка
 
 ## 1. Що в Worker
 JWT перевіряється на сервері для кожного запиту (через Supabase Auth). `user_id` береться лише з перевіреного токена.
 Гроші змінюються тільки захищеними SQL-функціями (атомарно). CORS дозволено лише для `https://girls-to-you.github.io`.
 Платежі USDT (`/api/deposits/*`) поки повертають 501: це Етап 4.
 
-## 2. Секрети (Cloudflare Dashboard → Workers → ai-photo-store-api → Settings → Variables and Secrets → Add → Secret)
+## 2. Секрети (Cloudflare Dashboard → Workers → model-photo → Settings → Variables and Secrets → Add → Secret)
 | Назва | Значення |
 |---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | уже додано |
@@ -17,15 +17,15 @@ JWT перевіряється на сервері для кожного зап�
 У Supabase SQL Editor виконайте по черзі: `supabase/migrations/20261213010000_refund.sql` (якщо `..._init.sql` ще не виконано, спершу його).
 
 ## 4. Розгортання коду
-**Варіант A (без термінала):** Cloudflare → Workers → ai-photo-store-api → Settings → Builds → Connect → ваш репозиторій `model_photo`, Root directory: `worker`, Deploy command: `npx wrangler deploy`. Кожен push у `main` розгортатиме Worker.
+**Варіант A (без термінала):** Cloudflare → Workers → model-photo → Settings → Builds → Connect → ваш репозиторій `model_photo`, Root directory: `worker`, Deploy command: `npx wrangler deploy`. Кожен push у `main` розгортатиме Worker.
 **Варіант B (термінал):** `cd worker && npm install && npx wrangler deploy` (потрібен вхід `npx wrangler login`).
 
 ## 5. R2 (для видачі оригіналів, потрібен перед тестом покупки фото)
 1. Cloudflare → R2 → Create bucket `model-photo-private`. Не вмикайте публічний доступ.
-2. У `wrangler.toml` розкоментуйте блок `[[r2_buckets]]` і розгорніть знову.
+2. Блок `[[r2_buckets]]` у `wrangler.toml` уже підключений (binding `R2_PRIVATE`, bucket `model-photo-private`). Bucket має існувати до розгортання, інакше деплой завершиться помилкою.
 
 ## 6. Підключення сайту
-У `assets/js/config.js` вкажіть `API_BASE = "https://ai-photo-store-api.<ваш-піддомен>.workers.dev"` (адреса видна в Dashboard) і завантажіть файл у репозиторій.
+У `assets/js/config.js` вкажіть `API_BASE = "https://model-photo.<ваш-піддомен>.workers.dev"` (адреса видна в Dashboard) і завантажіть файл у репозиторій.
 
 ## 7. Перевірка
 ```

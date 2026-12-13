@@ -15,4 +15,3 @@ binding = "R2_PRIVATE"
 bucket_name = "model-photo-private"
 
 # Secrets (never in this file): SUPABASE_SERVICE_ROLE_KEY, FILE_SIGNING_SECRET
-

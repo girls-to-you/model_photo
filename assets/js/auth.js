@@ -1,10 +1,21 @@
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 const configured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 let client = null;
+// supabase-js is served from this site (assets/js/vendor), so the CSP can forbid third-party scripts.
+function loadLib() {
+  if (window.supabase) return Promise.resolve(window.supabase);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = new URL("./vendor/supabase.js", import.meta.url).href;
+    s.onload = () => (window.supabase ? resolve(window.supabase) : reject(new Error("Sign-in library failed to start.")));
+    s.onerror = () => reject(new Error("Could not load the sign-in library."));
+    document.head.append(s);
+  });
+}
 async function sb() {
   if (!configured) throw new Error("The store backend is not configured yet.");
   if (!client) {
-    const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+    const { createClient } = await loadLib();
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
   }
   return client;

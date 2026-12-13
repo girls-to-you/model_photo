@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://model-photo.gsgsggsgegsege.workers.dev; connect-src 'self' https://fmvaqsqahypjzrmzhpit.supabase.co https://model-photo.gsgsggsgegsege.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Custom shoot — Aurelia</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/main.css"></head><body><main><div class="wrap"><section class="prose" style="padding-bottom:1rem"><h1>Custom shoot, $100</h1>
@@ -12,25 +12,4 @@
 <label>Anything else (style, mood, video?)<textarea name="additional_requirements" maxlength="1500"></textarea></label>
 <button class="btn primary" type="submit">Send to the photographer</button><p class="msg" data-msg></p></form>
 <p id="done" class="prose" hidden></p></div></main>
-<script type="module">
-import{mountLayout}from"./assets/js/layout.js";import{api}from"./assets/js/api.js";mountLayout("custom-order.html","");
-const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);let orderId=q.get("order");
-const step=n=>{["s1","s2","s3"].forEach((s,i)=>$(s).className=i+1===n?"on":"");$("pay").hidden=n!==1;$("brief").hidden=n!==2;$("done").hidden=n!==3;};
-const finish=t=>{$("done").textContent=t;step(3)};
-async function load(){ // reopening the page later restores the right step
-  if(!orderId)return;
-  try{const o=await api("/api/custom-orders/"+orderId);
-    if(o.payment_status!=="PAID")return;
-    o.brief_submitted?finish("Your brief is in. Status: "+o.fulfillment_status+". Finished photos appear in your account."):step(2);
-  }catch(e){$("paymsg").textContent=e.message;$("paymsg").className="msg err";}
-}
-$("paybtn").onclick=async e=>{e.target.disabled=true;const m=$("paymsg");m.className="msg";m.textContent="Checking your balance…";
-  try{const o=await api("/api/custom-orders/create",{method:"POST"}); // server takes $100 atomically
-    orderId=o.id;history.replaceState(null,"","?order="+orderId);step(2);
-  }catch(err){if(err.code==="auth"){location.href="login.html";return}
-    m.textContent=err.code==="insufficient_balance"?"Not enough balance. Top up to at least $100 and try again.":err.message;m.className="msg err";e.target.disabled=false;}};
-$("brief").onsubmit=async e=>{e.preventDefault();const m=e.target.querySelector("[data-msg]");m.className="msg";m.textContent="";
-  try{await api(`/api/custom-orders/${orderId}/brief`,{method:"POST",body:Object.fromEntries(new FormData(e.target))});finish("Thank you! Your brief was sent. Delivery within 48 hours.")}
-  catch(err){m.textContent=err.message;m.className="msg err"}};
-load();
-</script></body></html>
+<script type="module" src="assets/js/pages/custom-order.js"></script></body></html>

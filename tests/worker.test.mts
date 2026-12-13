@@ -4,8 +4,9 @@ const U = "00000000-0000-0000-0000-00000000000a", P = "11111111-1111-1111-1111-1
 const env: any = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY: "pub", SUPABASE_SERVICE_ROLE_KEY: SECRET, ALLOWED_ORIGIN: "https://girls-to-you.github.io", FILE_SIGNING_SECRET: "s" };
 let admin = false, rpcError: string | null = null; const logs: string[] = [];
 const ok = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s });
+const seen: string[] = [];
 (globalThis as any).fetch = async (u: string, init: any = {}) => {
-  const url = String(u);
+  const url = String(u); seen.push(url);
   if (url.includes("/auth/v1/user")) return init.headers.Authorization === "Bearer good" ? ok({ id: U }) : ok({}, 401);
   if (url.includes("/rpc/purchase_photo")) return rpcError ? ok({ message: rpcError }, 400) : ok({ purchase_id: "p", balance_cents: 750 });
   if (url.includes("/wallets?")) return ok([{ balance_cents: 1234 }]);
@@ -37,5 +38,10 @@ r = await call("/api/deposits/status?id=bad", {}, "good"); t("deposit status bad
 r = await call("/api/files?t=garbage"); t("forged file token -> 403", r.status === 403);
 admin = true; r = await call("/api/admin/photos", { method: "POST", body: JSON.stringify({ slug: "a", title: "t", tier: "premium", price_cents: 250 }) }, "good"); t("duplicate slug -> 409 (not 500)", r.status === 409); admin = false;
 r = await call("/api/custom-orders/create", { method: "POST" }, "good"); t("repeat order create returns existing, 200", r.status === 200 && (await r.json()).existing === true);
+seen.length = 0; r = await call("/api/deposits/history?user_id=00000000-0000-0000-0000-0000000000ff", {}, "good");
+t("invoice history 200 and scoped to the verified user", r.status === 200 && seen.some((u) => u.includes("deposit_orders?user_id=eq." + U)) && !seen.some((u) => u.includes("0000000000ff")));
+r = await call("/api/deposits/history"); t("invoice history needs login", r.status === 401);
+seen.length = 0; r = await call("/api/deposits/status?id=" + P, {}, "good");
+t("someone else's invoice -> 404 (query is filtered by user)", r.status === 404 && seen.some((u) => u.includes("id=eq." + P + "&user_id=eq." + U)));
 t("service key never logged", !logs.some((l) => l.includes(SECRET)));
 process.stdout.write(fails ? `\n${fails} FAILED\n` : "\nall passed\n"); process.exit(fails ? 1 : 0);

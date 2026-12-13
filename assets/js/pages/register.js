@@ -1,0 +1,1 @@
+import{mountLayout}from"../layout.js";mountLayout("","");import("../auth.js").then(a=>a.bindForm("f",async d=>{if(d.password!==d.confirm)throw new Error("Passwords do not match.");return a.signUp(d)},"Check your email to confirm your account."))

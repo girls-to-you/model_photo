@@ -15,7 +15,6 @@ JWT перевіряється на сервері для кожного зап�
 
 ## 3. SQL
 У Supabase SQL Editor виконайте по черзі: `supabase/migrations/20261213010000_refund.sql` (якщо `..._init.sql` ще не виконано, спершу його).
-Після нього: `20261213020000_hardening.sql`, потім `20261213030000_purchase_guard.sql` (захист покупки: фото без оригіналу або неактивне купити неможливо, гроші не списуються).
 
 ## 4. Розгортання коду
 **Варіант A (без термінала):** Cloudflare → Workers → model-photo → Settings → Builds → Connect → ваш репозиторій `model_photo`, Root directory: `worker`, Deploy command: `npx wrangler deploy`. Кожен push у `main` розгортатиме Worker.
@@ -51,3 +50,15 @@ Cron: щохвилини (зіставлення платежів) і щодня
 Правила: рахунок на $5–$500 діє 30 хв (ще 15 хв платіж, зроблений вчасно, може бути зарахований); сума рахунку містить суфікс менше $0.01, це не комісія. Зараховуються лише **підтверджені** перекази з **точною** сумою, на вашу адресу, у правильному контракті, зі статусом SUCCESS, всередині вікна рахунку, один TXID один раз.
 Недоплати, переплати і платежі поза вікном **не зараховуються автоматично**, а потрапляють у `payment_events` зі статусом `unmatched` (щодня вам прийде підсумок у Telegram). Зарахувати їх можна вручну через `admin_adjust_balance` після перевірки, з журналом.
 Нічого не виводиться з гаманця автоматично. Приватний ключ і seed-фраза системі не потрібні.
+
+## 10. CSP (Content-Security-Policy) на GitHub Pages
+GitHub Pages не дозволяє задавати HTTP-заголовки, тому політика додана через `<meta http-equiv="Content-Security-Policy">` у кожну сторінку (крім `404.html`). Вона забороняє будь-які скрипти, крім власних файлів сайту: `script-src 'self'`.
+Дозволені джерела: Google Fonts (стилі й шрифти), Supabase і ваш Worker (`connect-src`), Worker для зображень (підписані посилання на фото). Бібліотеки supabase-js і qrcode лежать у `assets/js/vendor/`, а не на CDN. Inline-скрипти й `onerror` прибрано. Дозволено лише inline-**стилі** (`'unsafe-inline'` у `style-src`).
+Обмеження meta-CSP: не діють `frame-ancestors`, `report-uri` і режим Report-Only. Якщо змінюєте адресу Worker або Supabase, оновіть `connect-src`/`img-src` у всіх HTML (тест `tests/frontend.test.mjs` перевіряє збіг із `config.js`).
+Якщо після оновлення якась сторінка не працює, відкрийте консоль (F12): блокування CSP видно як `Refused to ...`. Швидкий відкат: видалити рядок `<meta http-equiv="Content-Security-Policy" ...>` зі сторінки.
+
+## 11. Тести
+- `node tests/frontend.test.mjs` (Node 18+): CSP, відсутність inline-коду, зовнішніх скриптів, `innerHTML`, звернень до таблиць балансу, логіка wallet.
+- Worker: `tests/worker.test.mts`, `tests/payments.test.mts` (Node 22+, з копією коду з розширеннями `.ts` в імпортах).
+- SQL: `tests/db_test.sql`, `db_refund_test.sql`, `db_hardening_test.sql` на тестовій базі.
+Вручну (у браузері, телефон і комп'ютер): вхід → Wallet → створити рахунок $5 → перевірити адресу, суму, QR, таймер; відкрити сторінку на ширині 360 px і на широкому екрані; в консолі не має бути `Refused to ...`.

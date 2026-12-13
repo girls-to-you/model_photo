@@ -1,0 +1,21 @@
+# ISOLATED Nile (TRON testnet) test Worker. NOT used by Cloudflare Builds (which reads wrangler.toml only).
+# Deploy by hand:  cd worker && npx wrangler deploy -c wrangler.nile.toml     (see docs/NILE_TESTING.md)
+# Isolation rules: its own Worker name, its own SEPARATE Supabase TEST project, no R2 binding, localhost-only CORS.
+# NEVER point this at the production Supabase: free testnet tokens could then match real invoices.
+name = "model-photo-nile"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+[vars]
+ALLOWED_ORIGIN = "http://localhost:8080"
+SUPABASE_URL = "REPLACE_WITH_NILE_TEST_SUPABASE_URL"
+SUPABASE_PUBLISHABLE_KEY = "REPLACE_WITH_NILE_TEST_SUPABASE_PUBLISHABLE_KEY"
+TRON_WALLET_ADDRESS = "TE3G3U7p6EZ8xSFWpGtmQXMjeuqs1ojDiY"
+# Test USDT on Nile. VERIFY on nile.tronscan.org (the token your faucet sent you) before the test.
+USDT_CONTRACT = "TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj"
+TRONGRID_BASE = "https://nile.trongrid.io"
+
+[triggers]
+crons = ["* * * * *", "0 3 * * *"]
+# Secrets for THIS Worker only (wrangler secret put NAME -c wrangler.nile.toml):
+#   SUPABASE_SERVICE_ROLE_KEY (of the TEST project), FILE_SIGNING_SECRET (any random string), TRONGRID_API_KEY (optional on Nile)

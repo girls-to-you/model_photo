@@ -1,0 +1,1 @@
+import{mountLayout}from"../layout.js";mountLayout("premium.html","");import("../catalog.js").then(async({loadPaid,mountGrid})=>{const p=await loadPaid();mountGrid(document.getElementById("grid"),p&&p.filter(x=>x.tier==="premium"));});

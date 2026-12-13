@@ -18,7 +18,7 @@ const LOCK = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 export function cardHTML(p) {
   const free = p.price_cents === 0;
-  return `<article class="card ${free ? "" : "locked"}"><div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy" onerror="this.remove()">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
+  return `<article class="card ${free ? "" : "locked"}"><div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
   <div class="card-body"><span class="tag">${esc(p.category)}</span><h3>${esc(p.title)}</h3>
   <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<a class="btn" href="${esc(p.image)}" download>Download</a>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
 }

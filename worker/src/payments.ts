@@ -33,9 +33,15 @@ export async function depositStatus(env: Env, userId: string, id: unknown) {
   return view(o);
 }
 
+/** The signed-in user's invoices, newest first. The user_id filter comes from the verified JWT, never from the request. */
+export async function depositHistory(env: Env, userId: string) {
+  return { orders: (await db(env, `deposit_orders?user_id=eq.${userId}&select=${COLS}&order=created_at.desc&limit=30`)).map(view) };
+}
+
 // ---------- blockchain side ----------
 interface Transfer { transaction_id: string; from?: string; to: string; value: string; block_timestamp: number; type?: string; token_info?: { address?: string } }
-const tgHeaders = (env: Env) => ({ "TRON-PRO-API-KEY": env.TRONGRID_API_KEY ?? "", Accept: "application/json" });
+const tgHeaders = (env: Env): Record<string, string> => ({ Accept: "application/json", ...(env.TRONGRID_API_KEY ? { "TRON-PRO-API-KEY": env.TRONGRID_API_KEY } : {}) });
+const MAINNET = "https://api.trongrid.io";
 
 /** Confirmed (solidified) incoming USDT transfers only. Newest first, a few pages max. */
 async function fetchTransfers(env: Env, minTs: number): Promise<Transfer[]> {
@@ -90,7 +96,7 @@ let lastErrorAlert = 0;
 export async function handleCron(env: Env, cron: string) {
   const daily = cron === DAILY_CRON;
   try {
-    if (!env.TRONGRID_API_KEY) throw new Error("trongrid_key_missing");
+    if (!env.TRONGRID_API_KEY && env.TRONGRID_BASE === MAINNET) throw new Error("trongrid_key_missing");   // Nile/test endpoints work without a key
     const pending: any[] = await db(env, "deposit_orders?status=eq.pending&select=created_at&order=created_at.asc&limit=1");
     if (daily || pending.length) {
       const minTs = daily ? Date.now() - 48 * 3600_000 : Date.parse(pending[0].created_at) - 60_000;

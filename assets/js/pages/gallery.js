@@ -1,0 +1,1 @@
+import{mountLayout}from"../layout.js";mountLayout("gallery.html","");import("../catalog.js").then(async({FREE_PHOTOS,loadPaid,mountGrid})=>{mountGrid(document.getElementById("free"),FREE_PHOTOS);const p=await loadPaid();mountGrid(document.getElementById("grid"),p&&p.filter(x=>x.tier==="regular"));});

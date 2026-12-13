@@ -21,7 +21,7 @@ function limit(key: string, max = 120) {
 }
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const o = req.headers.get("Origin"), h: Record<string, string> = { Vary: "Origin" };
-  if (o && o === env.ALLOWED_ORIGIN) Object.assign(h, { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,OPTIONS", "Access-Control-Max-Age": "600" });
+  if (o && o === env.ALLOWED_ORIGIN) Object.assign(h, { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS", "Access-Control-Max-Age": "600" });
   return h;
 }
 async function requireAdmin(env: Env, userId: string) {
@@ -57,6 +57,24 @@ async function route(req: Request, env: Env): Promise<Response> {
     const obj = await need(env).get(key);
     if (!obj) throw new HttpError(404, "not_found", "File not found.");
     return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  }
+  // Free samples that the admin replaced. Public on purpose: these are the free previews anyone can see.
+  if (path === "/api/free" && m === "GET") {
+    const o = await need(env).list({ prefix: "free/" });
+    const overrides: Record<string, string> = {};
+    for (const it of o.objects) { const n = /^free\/(\d{1,2})$/.exec(it.key); if (n) overrides[String(Number(n[1]))] = String(it.etag ?? it.uploaded?.getTime?.() ?? "1"); }
+    return json({ overrides });
+  }
+  if ((g = /^\/api\/free\/(\d{1,2})$/.exec(path)) && m === "GET") {
+    const obj = await need(env).get(`free/${Number(g[1])}`);
+    if (!obj) throw new HttpError(404, "not_found", "File not found.");
+    return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType ?? "image/jpeg", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "cross-origin" } });
+  }
+  if ((g = /^\/api\/preview\/([^/]+)$/.exec(path)) && m === "GET") {   // pre-blurred teaser of a paid photo (public by design)
+    if (!isUuid(g[1])) throw new HttpError(400, "invalid", "Invalid photo id.");
+    const obj = await need(env).get(`preview/${g[1]}`);
+    if (!obj) throw new HttpError(404, "not_found", "File not found.");
+    return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType ?? "image/jpeg", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "cross-origin" } });
   }
   if (!path.startsWith("/api/")) throw new HttpError(404, "not_found", "Not found.");
 
@@ -116,6 +134,51 @@ async function route(req: Request, env: Env): Promise<Response> {
 
   if (path.startsWith("/api/admin/")) {
     await requireAdmin(env, user.id);
+    if (path === "/api/admin/me" && m === "GET") return json({ admin: true });
+    if (path === "/api/admin/photos" && m === "GET") {   // every photo, including inactive ones; the private file key is never returned
+      const rows = await db(env, "photos?select=id,slug,title,description,category,tier,price_cents,preview_path,original_path,is_active,created_at&order=created_at.desc");
+      return json({ photos: rows.map(({ original_path, ...r }: any) => ({ ...r, has_original: !!original_path })) });
+    }
+    if ((g = /^\/api\/admin\/photos\/([^/]+)$/.exec(path)) && m === "PATCH") {
+      if (!isUuid(g[1])) throw new HttpError(400, "invalid", "Invalid photo id.");
+      const b = await readJson(req), patch: Record<string, unknown> = {};
+      if (b.title !== undefined) patch.title = text(b.title, 120);
+      if (b.description !== undefined) patch.description = text(b.description, 500, false) ?? "";
+      if (b.category !== undefined) patch.category = text(b.category, 60, false) ?? "";
+      if (b.price_cents !== undefined) { if (!Number.isInteger(b.price_cents) || (b.price_cents as number) <= 0) throw new HttpError(400, "invalid", "price_cents must be a positive integer."); patch.price_cents = b.price_cents; }
+      if (b.is_active !== undefined) { if (typeof b.is_active !== "boolean") throw new HttpError(400, "invalid", "is_active must be true or false."); patch.is_active = b.is_active; }
+      if (!Object.keys(patch).length) throw new HttpError(400, "invalid", "Nothing to change.");
+      const r = await db(env, `photos?id=eq.${g[1]}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(patch) });
+      if (!r.length) throw new HttpError(404, "not_found", "Photo not found.");
+      return json({ id: r[0].id });
+    }
+    if ((g = /^\/api\/admin\/photos\/([^/]+)\/preview$/.exec(path)) && m === "PUT") {   // blurred teaser, made in the browser before upload
+      if (!isUuid(g[1])) throw new HttpError(400, "invalid", "Invalid photo id.");
+      const ct = req.headers.get("Content-Type") ?? "";
+      if (!/^image\/(jpeg|png|webp)$/.test(ct) || Number(req.headers.get("Content-Length") ?? 3_000_000) > 2 * 1024 * 1024) throw new HttpError(400, "invalid", "Send a JPEG/PNG/WebP under 2 MB.");
+      const prior = await db(env, `photos?id=eq.${g[1]}&select=id`);
+      if (!prior.length) throw new HttpError(404, "not_found", "Photo not found. Create the photo record first.");
+      await need(env).put(`preview/${g[1]}`, req.body, { httpMetadata: { contentType: ct } });
+      const preview_path = `${new URL(req.url).origin}/api/preview/${g[1]}`;
+      await db(env, `photos?id=eq.${g[1]}`, { method: "PATCH", body: JSON.stringify({ preview_path }) });
+      return json({ preview_path });
+    }
+    if (path === "/api/admin/custom-orders" && m === "GET") {
+      const rows = await db(env, "custom_orders?select=id,user_id,amount_cents,payment_status,fulfillment_status,outfit,location,pose,additional_requirements,brief_submitted_at,result_paths,created_at,completed_at&order=created_at.desc&limit=100");
+      const ids = [...new Set(rows.map((o: any) => o.user_id))].filter(isUuid);
+      const names: Record<string, string> = {};
+      if (ids.length) for (const u of await db(env, `profiles?id=in.(${ids.join(",")})&select=id,username`)) names[u.id] = u.username;
+      return json({ orders: rows.map(({ result_paths, ...o }: any) => ({ ...o, username: names[o.user_id] ?? null, files: result_paths.length })) });
+    }
+    if ((g = /^\/api\/admin\/free\/(\d{1,2})$/.exec(path)) && (m === "PUT" || m === "DELETE")) {   // replace / reset free sample N (1-10)
+      const n = Number(g[1]); if (n < 1 || n > 10) throw new HttpError(400, "invalid", "Sample number must be 1-10.");
+      const key = `free/${n}`, bucket = need(env);
+      if (m === "DELETE") { await bucket.delete(key); return json({ reset: n }); }
+      const ct = req.headers.get("Content-Type") ?? "";
+      if (!/^image\/(jpeg|png|webp)$/.test(ct) || Number(req.headers.get("Content-Length") ?? MAX_UPLOAD + 1) > 20 * 1024 * 1024) throw new HttpError(400, "invalid", "Send a JPEG/PNG/WebP under 20 MB.");
+      await bucket.put(key, req.body, { httpMetadata: { contentType: ct } });
+      return json({ replaced: n });
+    }
     if (path === "/api/admin/photos" && m === "POST") {
       const b = await readJson(req), price = b.price_cents;
       if (b.tier !== "regular" && b.tier !== "premium") throw new HttpError(400, "invalid", "tier must be regular or premium.");

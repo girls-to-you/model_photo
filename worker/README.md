@@ -14,7 +14,10 @@ JWT перевіряється на сервері для кожного зап�
 `SUPABASE_URL`, Publishable Key і `ALLOWED_ORIGIN` лежать у `wrangler.toml` (вони не секретні). Секрети в Git не кладіть.
 
 ## 3. SQL
-У Supabase SQL Editor виконайте по черзі: `supabase/migrations/20261213010000_refund.sql` (якщо `..._init.sql` ще не виконано, спершу його).
+У Supabase SQL Editor виконайте по черзі всі файли з `supabase/migrations/` за порядком імен (якщо якийсь уже виконано, пропустіть його):
+`..._init.sql`, `..._refund.sql`, `..._hardening.sql`, `..._purchase_guard.sql`, **`20261213040000_custom_price_25.sql`**.
+
+Остання міграція змінює ціну Custom shoot зі $100 на **$25 (2500 центів)**. Ціна зашита на сервері, у функції `create_custom_order()`, яка не приймає суму від клієнта. Старі замовлення за $100 залишаються як є, повернення коштів віддає ту суму, що була сплачена. Міграцію безпечно виконувати повторно. Ціни Regular і Premium вона не чіпає.
 
 ## 4. Розгортання коду
 **Варіант A (без термінала):** Cloudflare → Workers → model-photo → Settings → Builds → Connect → ваш репозиторій `model_photo`, Root directory: `worker`, Deploy command: `npx wrangler deploy`. Кожен push у `main` розгортатиме Worker.
@@ -38,7 +41,7 @@ curl -i -X OPTIONS https://<worker>/api/wallet/balance -H "Origin: https://girls
 `(await import('./assets/js/auth.js')).getToken().then(console.log)` і підставте токен у
 `curl -H "Authorization: Bearer <токен>" https://<worker>/api/wallet/balance`. Токен живе близько години; нікому його не надсилайте.
 
-Автотести: `node --experimental-transform-types --no-warnings tests/worker.test.mts` (Node 22+; потрібна копія з розширеннями `.ts` в імпортах, див. CI на Етапі 8) та `tests/db_test.sql`, `tests/db_refund_test.sql` на тестовій базі.
+Автотести: `node --experimental-transform-types --no-warnings tests/worker.test.mts` (Node 22+; потрібна копія з розширеннями `.ts` в імпортах, див. CI на Етапі 8) та `tests/db_test.sql`, `tests/db_refund_test.sql`, `tests/db_custom_price_test.sql` на тестовій базі.
 
 ## 8. Обмеження
 - Ліміт запитів у Worker приблизний (на рівні ізоляту). Для жорсткого ліміту додайте правило Rate limiting у Cloudflare WAF.
@@ -60,5 +63,5 @@ GitHub Pages не дозволяє задавати HTTP-заголовки, т�
 ## 11. Тести
 - `node tests/frontend.test.mjs` (Node 18+): CSP, відсутність inline-коду, зовнішніх скриптів, `innerHTML`, звернень до таблиць балансу, логіка wallet.
 - Worker: `tests/worker.test.mts`, `tests/payments.test.mts` (Node 22+, з копією коду з розширеннями `.ts` в імпортах).
-- SQL: `tests/db_test.sql`, `db_refund_test.sql`, `db_hardening_test.sql` на тестовій базі.
+- SQL: `tests/db_test.sql`, `db_refund_test.sql`, `db_hardening_test.sql`, `db_purchase_guard_test.sql`, `db_custom_price_test.sql` на тестовій базі (потрібен `tests/local_supabase_stub.sql`, лише для локальної бази).
 Вручну (у браузері, телефон і комп'ютер): вхід → Wallet → створити рахунок $5 → перевірити адресу, суму, QR, таймер; відкрити сторінку на ширині 360 px і на широкому екрані; в консолі не має бути `Refused to ...`.

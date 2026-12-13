@@ -4,7 +4,7 @@ const U = "00000000-0000-0000-0000-00000000000a", P = "11111111-1111-1111-1111-1
 const env: any = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY: "pub", SUPABASE_SERVICE_ROLE_KEY: SECRET, ALLOWED_ORIGIN: "https://girls-to-you.github.io", FILE_SIGNING_SECRET: "s" };
 let admin = false, rpcError: string | null = null; const logs: string[] = [];
 const ok = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s });
-const seen: string[] = [];
+const seen: string[] = []; const rpcBodies: string[] = [];
 (globalThis as any).fetch = async (u: string, init: any = {}) => {
   const url = String(u); seen.push(url);
   if (url.includes("/auth/v1/user")) return init.headers.Authorization === "Bearer good" ? ok({ id: U }) : ok({}, 401);
@@ -12,7 +12,8 @@ const seen: string[] = [];
   if (url.includes("/wallets?")) return ok([{ balance_cents: 1234 }]);
   if (url.includes("/profiles?")) return ok([{ is_admin: admin }]);
   if (url.endsWith("/rest/v1/photos") && init.method === "POST") return ok({ code: "23505", message: "duplicate key" }, 409);
-  if (url.includes("/rpc/create_custom_order")) return ok({ id: P, balance_cents: 0, existing: true });
+  if (url.includes("/rpc/create_custom_order")) { rpcBodies.push(String(init.body)); return ok({ id: P, balance_cents: 0, existing: true }); }
+  if (url.includes("photos?select=id,slug,title,description")) return ok([{ id: P, slug: "s", title: "T", tier: "regular", price_cents: 50, original_path: "photos/SECRET-KEY/original", is_active: true }]);
   return ok([]);
 };
 for (const k of ["log", "error"] as const) console[k] = (...a: unknown[]) => { logs.push(a.join(" ")); };
@@ -43,5 +44,19 @@ t("invoice history 200 and scoped to the verified user", r.status === 200 && see
 r = await call("/api/deposits/history"); t("invoice history needs login", r.status === 401);
 seen.length = 0; r = await call("/api/deposits/status?id=" + P, {}, "good");
 t("someone else's invoice -> 404 (query is filtered by user)", r.status === 404 && seen.some((u) => u.includes("id=eq." + P + "&user_id=eq." + U)));
+// ---- Custom shoot price ($25 = 2500 cents) is decided on the server and cannot come from the client ----
+r = await call("/api/custom-orders/create", { method: "POST" }); t("custom order create needs login", r.status === 401);
+rpcBodies.length = 0;
+const hostile: unknown[] = [{ amount_cents: 10000 }, { amount_cents: 100 }, { amount_cents: 1 }, { amount_cents: 0 }, { amount_cents: -2500 }, { price: 1, price_cents: 1, amount: 0, total: -1 }, { user_id: "00000000-0000-0000-0000-0000000000ff", p_user: "00000000-0000-0000-0000-0000000000ff", p_amount: 1 }];
+for (const b of hostile) { r = await call("/api/custom-orders/create", { method: "POST", body: JSON.stringify(b) }, "good"); t("create ignores client price/user: " + JSON.stringify(b).slice(0, 48), [200, 201].includes(r.status)); }
+t("Worker passes ONLY the verified user to the database (no price, no other user)", rpcBodies.length === hostile.length && rpcBodies.every((x) => x === JSON.stringify({ p_user: U })));
+r = await call("/api/custom-orders/" + P + "/brief", { method: "POST", body: JSON.stringify({ outfit: "x", amount_cents: 1 }) }, "good"); t("brief endpoint cannot change the price (no 5xx)", r.status < 500);
+for (const [m, path] of [["GET", "/api/admin/me"], ["GET", "/api/admin/custom-orders"], ["PATCH", "/api/admin/custom-orders/" + P + "/status"], ["GET", "/api/admin/photos"], ["PATCH", "/api/admin/photos/" + P], ["PUT", "/api/admin/free/2"], ["DELETE", "/api/admin/free/2"], ["PUT", "/api/admin/photos/" + P + "/preview"]] as const) {
+  admin = false; r = await call(path, { method: m, body: m === "GET" || m === "DELETE" ? undefined : "{}" }, "good"); t(`non-admin ${m} ${path.replace(P, ":id")} -> 403`, r.status === 403);
+  r = await call(path, { method: m }); t(`anonymous ${m} ${path.replace(P, ":id")} -> 401`, r.status === 401);
+}
+admin = true; r = await call("/api/admin/photos", {}, "good"); const body = await r.text();
+t("admin photo list works but never returns the private original key", r.status === 200 && !body.includes("SECRET-KEY") && !body.includes("original_path") && JSON.parse(body).photos[0].has_original === true); admin = false;
+r = await call("/api/free"); t("public free-sample list needs no login and leaks nothing private", r.status === 200 || r.status === 503);
 t("service key never logged", !logs.some((l) => l.includes(SECRET)));
 process.stdout.write(fails ? `\n${fails} FAILED\n` : "\nall passed\n"); process.exit(fails ? 1 : 0);

@@ -1,8 +1,16 @@
 // Free samples are static files. Paid photos come from Supabase (table photos, public columns only; original_path is never readable).
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, API_BASE } from "./config.js";
 import { api } from "./api.js";
 const pad = n => String(n).padStart(2, "0");
 export const FREE_PHOTOS = Array.from({ length: 10 }, (_, i) => ({ id: `free-${pad(i + 1)}`, title: `Sample ${i + 1}`, description: "Free sample", category: "Free", price_cents: 0, tier: "free", image: `assets/photos/free/free-${pad(i + 1)}.jpg` }));
+// Free samples can be replaced from admin.html. The Worker lists which slots have a replacement; the others keep the static file.
+export async function loadFree() {
+  try {
+    const r = await fetch(`${API_BASE}/api/free`); if (!r.ok) throw 0;
+    const o = (await r.json()).overrides || {};
+    return FREE_PHOTOS.map((p, i) => o[i + 1] ? { ...p, image: `${API_BASE}/api/free/${i + 1}?v=${encodeURIComponent(o[i + 1])}` } : p);
+  } catch { return FREE_PHOTOS; }
+}
 export const usd = c => c === 0 ? "Free" : "$" + (c / 100).toFixed(2); // display only
 
 let paid;
@@ -20,7 +28,7 @@ export function cardHTML(p) {
   const free = p.price_cents === 0;
   return `<article class="card ${free ? "" : "locked"}"><div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
   <div class="card-body"><span class="tag">${esc(p.category)}</span><h3>${esc(p.title)}</h3>
-  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<a class="btn" href="${esc(p.image)}" download>Download</a>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
+  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<a class="btn" href="${esc(p.image)}" target="_blank" rel="noopener">Подивись</a>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
 }
 function modal(html) {
   const m = document.createElement("div"); m.className = "modal";

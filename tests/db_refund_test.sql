@@ -7,7 +7,8 @@ select admin_adjust_balance('00000000-0000-0000-0000-00000000000a','00000000-000
 create temp table o as select (create_custom_order('00000000-0000-0000-0000-00000000000b')->>'id')::uuid id;
 select pg_temp.fails($q$select refund_custom_order('00000000-0000-0000-0000-00000000000b',(select id from o))$q$, 'forbidden');
 do $$ begin
-  if refund_custom_order('00000000-0000-0000-0000-00000000000a',(select id from o)) <> 10000 then raise exception 'FAIL refund amount'; end if;
-  raise notice 'ok  refund returns $100'; end $$;
+  if refund_custom_order('00000000-0000-0000-0000-00000000000a',(select id from o)) <> 10000 then raise exception 'FAIL balance after refund'; end if;   -- returns the new balance: 10000 - 2500 + 2500
+  if (select amount_cents from transactions where transaction_type='refund' and reference_id=(select id from o)) <> 2500 then raise exception 'FAIL refund amount'; end if;
+  raise notice 'ok  refund returns the $25 that was paid'; end $$;
 select pg_temp.fails($q$select refund_custom_order('00000000-0000-0000-0000-00000000000a',(select id from o))$q$, 'not_refundable');
 rollback;

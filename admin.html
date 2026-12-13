@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://model-photo.gsgsggsgegsege.workers.dev; connect-src 'self' https://fmvaqsqahypjzrmzhpit.supabase.co https://model-photo.gsgsggsgegsege.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin — Aurelia</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/main.css"></head><body><main><div class="wrap"><section class="prose" style="padding-bottom:1rem"><h1>Admin</h1>
+<p class="muted">Free samples, paid photos and custom shoots. Images: JPEG, PNG or WebP.</p>
+<p class="msg" id="msg" role="status"></p></section>
+<div id="panel" hidden>
+<section class="section"><h2 class="section-head">Custom shoot orders</h2><div id="orders" class="stack"></div></section>
+<section class="section"><h2 class="section-head">Paid photos</h2>
+<form class="form wide" id="newphoto"><label>Title<input name="title" required maxlength="120"></label><label>Category<input name="category" maxlength="60"></label>
+<label>Tier<select name="tier"><option value="regular">Regular</option><option value="premium">Premium</option></select></label>
+<label>Price, $<input name="price" inputmode="decimal" required placeholder="0.50"></label>
+<label>Photo file (the original, private)<input type="file" name="file" accept="image/jpeg,image/png,image/webp" required></label>
+<button class="btn primary" type="submit">Add photo</button><p class="muted small">A blurred teaser is made automatically in your browser. Customers only see the teaser until they buy.</p></form>
+<div id="photos" class="stack"></div></section>
+<section class="section"><h2 class="section-head">Free samples</h2><p class="muted small">Up to 20 MB. “Reset” brings back the original file.</p><div class="grid" id="slots"></div></section></div></div></main>
+<script type="module" src="assets/js/pages/admin.js"></script></body></html>

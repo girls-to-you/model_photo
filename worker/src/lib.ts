@@ -1,6 +1,8 @@
 export interface Env {
   SUPABASE_URL: string; SUPABASE_PUBLISHABLE_KEY: string; ALLOWED_ORIGIN: string;
   SUPABASE_SERVICE_ROLE_KEY: string; FILE_SIGNING_SECRET?: string; R2_PRIVATE?: R2Bucket;
+  TRON_WALLET_ADDRESS: string; USDT_CONTRACT: string; TRONGRID_BASE: string; TRONGRID_API_KEY?: string;
+  TELEGRAM_BOT_TOKEN?: string; TELEGRAM_CHAT_ID?: string;
 }
 export class HttpError extends Error { constructor(public status: number, public code: string, message?: string) { super(message ?? code); } }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

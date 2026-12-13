@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wallet — Aurelia</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/main.css"></head><body><main><div class="wrap">
+<section class="prose" style="padding-bottom:1rem"><h1>Wallet</h1><p>Balance: <strong id="bal" style="color:var(--text);font-size:1.6rem">…</strong></p></section>
+<section id="topup"><h2 style="font-size:1.6rem">Top up with USDT (TRC20)</h2>
+<div class="row" id="amounts" style="margin:1rem 0"></div>
+<div class="row"><input id="custom" inputmode="decimal" placeholder="Other amount, $5–$500" style="background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:.7rem 1.2rem;color:var(--text);font:inherit">
+<button class="btn primary" id="go">Create invoice</button></div><p class="msg" id="msg"></p></section>
+<section id="invoice" class="form wide" hidden style="margin:2rem 0">
+<h2 style="font-size:1.5rem">Send exactly</h2>
+<p><strong id="amt" style="font-size:1.8rem"></strong> <span class="muted">USDT on the TRON network (TRC20)</span> <button class="btn" data-copy="amt">Copy amount</button></p>
+<p class="muted" style="font-size:.9rem">The exact amount identifies your payment. It includes a tiny suffix (less than $0.01) and is not a fee: your balance is credited with the full invoice value.</p>
+<p>To address:<br><code id="addr" style="word-break:break-all"></code> <button class="btn" data-copy="addr">Copy address</button></p>
+<div id="qr" style="background:#fff;padding:12px;border-radius:12px;width:max-content;max-width:100%"></div>
+<p class="muted">Order ID: <span id="oid"></span><br>Expires in: <strong id="left"></strong></p><p class="msg" id="state"></p></section>
+<section class="section"><h2 style="font-size:1.6rem">Transactions</h2><div style="overflow-x:auto"><table id="tx" style="width:100%;border-collapse:collapse;margin-top:1rem"></table></div></section>
+</div></main>
+<script src="assets/js/vendor/qrcode.js"></script>
+<script type="module">
+import{mountLayout}from"./assets/js/layout.js";import{api}from"./assets/js/api.js";mountLayout("wallet.html","");
+const $=id=>document.getElementById(id),usd=c=>(c<0?"-$":"$")+(Math.abs(c)/100).toFixed(2);
+const say=(el,t,cls="")=>{el.textContent=t;el.className="msg "+cls};
+let timer,poll,orderId=new URLSearchParams(location.search).get("order");
+$("amounts").innerHTML=[500,1000,2000,5000].map(c=>`<button class="btn" data-c="${c}">${usd(c)}</button>`).join("");
+async function refresh(){try{$("bal").textContent=usd((await api("/api/wallet/balance")).balance_cents);
+  const t=(await api("/api/wallet/transactions?limit=30")).transactions;
+  $("tx").innerHTML=t.length?t.map(x=>`<tr style="border-bottom:1px solid var(--line)"><td style="padding:.5rem">${new Date(x.created_at).toLocaleString()}</td><td>${x.transaction_type.replace("_"," ")}</td><td>${usd(x.amount_cents)}</td><td class="muted">${usd(x.balance_after_cents)}</td></tr>`).join(""):'<tr><td class="muted">No transactions yet.</td></tr>';
+}catch(e){if(e.code==="auth"){location.href="login.html";return}say($("msg"),e.message,"err")}}
+function showInvoice(o){clearInterval(timer);clearInterval(poll);$("invoice").hidden=false;
+  $("amt").textContent=o.expected_usdt_amount;$("addr").textContent=o.wallet_address;$("oid").textContent=o.id;
+  const q=qrcode(0,"M");q.addData(o.wallet_address);q.make();$("qr").innerHTML=q.createSvgTag(5,0);   // QR holds the address only
+  const end=Date.parse(o.expires_at);
+  const tick=()=>{const s=Math.max(0,Math.floor((end-Date.now())/1000));$("left").textContent=Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+    if(!s){say($("state"),"This invoice has expired. If you already paid in time, the payment is still checked for 15 more minutes.","err");clearInterval(timer)}};
+  tick();timer=setInterval(tick,1000);
+  const check=async()=>{try{const s=await api("/api/deposits/status?id="+o.id);
+    if(s.status==="paid"){say($("state"),"Payment confirmed. Your balance has been credited.","ok");clearInterval(poll);clearInterval(timer);refresh()}
+    else if(s.status==="expired"){say($("state"),"Invoice expired. Create a new one.","err");clearInterval(poll)}
+    else if(s.status==="underpaid"){say($("state"),"The amount received was lower than the invoice. Contact support with your order ID.","err");clearInterval(poll)}
+    else say($("state"),"Waiting for payment and network confirmation…")}catch(e){say($("state"),e.message,"err")}};
+  check();poll=setInterval(check,10000)}
+async function create(cents){say($("msg"),"Creating invoice…");try{const o=await api("/api/deposits/create",{method:"POST",body:{amount_cents:cents}});say($("msg"),"");history.replaceState(null,"","?order="+o.id);showInvoice(o)}
+  catch(e){if(e.code==="auth"){location.href="login.html";return}say($("msg"),e.message,"err")}}
+$("amounts").onclick=e=>{const b=e.target.closest("[data-c]");if(b)create(+b.dataset.c)};
+$("go").onclick=()=>{const v=$("custom").value.trim();if(!/^\d+(\.\d{1,2})?$/.test(v))return say($("msg"),"Enter an amount like 25 or 12.50.","err");
+  const[d,c=""]=v.split(".");create(+d*100+ +c.padEnd(2,"0"))};   // string math: no floating point for money
+document.addEventListener("click",e=>{const b=e.target.closest("[data-copy]");if(b)navigator.clipboard.writeText($(b.dataset.copy).textContent).then(()=>{b.textContent="Copied"})});
+refresh();if(orderId)api("/api/deposits/status?id="+orderId).then(showInvoice).catch(e=>say($("msg"),e.message,"err"));
+</script></body></html>

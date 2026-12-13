@@ -1,4 +1,5 @@
 import { type Env, HttpError, isUuid, verifyUser, db, rpc, signFile, verifyFile } from "./lib";
+import { createDeposit, depositStatus, handleCron } from "./payments";
 
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 async function readJson(req: Request): Promise<Record<string, unknown>> {
@@ -70,7 +71,8 @@ async function route(req: Request, env: Env): Promise<Response> {
     const n = Math.min(Math.max(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 1), 100);
     return json({ transactions: await db(env, `transactions?user_id=eq.${user.id}&select=id,amount_cents,balance_after_cents,transaction_type,status,reference_id,tx_hash,created_at&order=created_at.desc&limit=${n}`) });
   }
-  if (path.startsWith("/api/deposits/")) throw new HttpError(501, "not_implemented", "Deposits arrive with the payments stage.");
+  if (path === "/api/deposits/create" && m === "POST") return json(await createDeposit(env, user.id, (await readJson(req)).amount_cents), 201);   // amount in cents; address/amount/status come from the server
+  if (path === "/api/deposits/status" && m === "GET") return json(await depositStatus(env, user.id, url.searchParams.get("id")));
 
   if (path === "/api/photos/purchase" && m === "POST") {
     const id = (await readJson(req)).photo_id;
@@ -173,5 +175,8 @@ export default {
     for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
     console.log(req.method, new URL(req.url).pathname, out.status);   // no headers, bodies or tokens in logs
     return out;
+  },
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(handleCron(env, event.cron));
   },
 } satisfies ExportedHandler<Env>;

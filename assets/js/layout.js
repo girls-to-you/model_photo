@@ -15,7 +15,7 @@ export function mountLayout(active, root = "") {
   import("./auth.js").then(async a => {
     const u = await a.getUser(); if (!u) return;
     const box = nav.querySelector(".wrap > a.btn");
-    box.outerHTML = `<span class="muted">${(u.user_metadata && u.user_metadata.username) || u.email}</span> <button class="btn" id="signout">Sign out</button>`;
+    box.outerHTML = `<a class="btn" href="${root}wallet.html">Wallet</a> <span class="muted">${(u.user_metadata && u.user_metadata.username) || u.email}</span> <button class="btn" id="signout">Sign out</button>`;
     nav.querySelector("#signout").onclick = async () => { await a.signOut(); location.href = root || "./"; };
   }).catch(() => {});
 }

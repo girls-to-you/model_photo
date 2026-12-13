@@ -31,7 +31,9 @@ rpcError = "insufficient_balance"; r = await call("/api/photos/purchase", { meth
 rpcError = "already_purchased"; r = await call("/api/photos/purchase", { method: "POST", body: JSON.stringify({ photo_id: P }) }, "good"); t("double purchase -> 409", r.status === 409);
 r = await call("/api/photos/access?photo_id=" + P, {}, "good"); t("access without purchase -> 403", r.status === 403);
 r = await call("/api/admin/photos", { method: "POST", body: "{}" }, "good"); t("non-admin -> 403", r.status === 403);
-r = await call("/api/deposits/create", { method: "POST" }, "good"); t("deposits not implemented -> 501", r.status === 501);
+r = await call("/api/deposits/create", { method: "POST", body: JSON.stringify({ amount_cents: 1 }) }, "good"); t("deposit below minimum -> 400", r.status === 400 && (await r.json()).error === "invalid_amount");
+r = await call("/api/deposits/create", { method: "POST", body: JSON.stringify({ amount_cents: 500, status: "paid", user_id: "x" }) }, undefined); t("deposit create needs login", r.status === 401);
+r = await call("/api/deposits/status?id=bad", {}, "good"); t("deposit status bad id -> 400", r.status === 400);
 r = await call("/api/files?t=garbage"); t("forged file token -> 403", r.status === 403);
 admin = true; r = await call("/api/admin/photos", { method: "POST", body: JSON.stringify({ slug: "a", title: "t", tier: "premium", price_cents: 250 }) }, "good"); t("duplicate slug -> 409 (not 500)", r.status === 409); admin = false;
 r = await call("/api/custom-orders/create", { method: "POST" }, "good"); t("repeat order create returns existing, 200", r.status === 200 && (await r.json()).existing === true);

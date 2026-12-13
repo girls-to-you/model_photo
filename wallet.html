@@ -1,26 +1,27 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://model-photo.gsgsggsgegsege.workers.dev; connect-src 'self' https://fmvaqsqahypjzrmzhpit.supabase.co https://model-photo.gsgsggsgegsege.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Wallet — Aurelia</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/main.css"></head><body><main><div class="wrap">
-<section class="prose wallet-head"><h1>Wallet</h1><p>Balance: <strong id="bal" class="bal">Loading…</strong></p><p class="msg" id="balmsg" role="status"></p></section>
-<section id="topup"><h2 class="h-sm">Top up with USDT (TRC20)</h2>
+<link rel="stylesheet" href="assets/css/main.css"></head><body><main><div class="wrap wallet">
+<section class="wallet-hero"><div><p class="eyebrow">Your account</p><h1>Wallet</h1><p class="muted">Top up with USDT, then unlock photos from your balance.</p></div>
+<div class="balance-card"><span class="muted small">Current balance</span><strong id="bal" class="bal">Loading…</strong><p class="msg" id="balmsg" role="status"></p></div></section>
+<section id="topup" class="panel"><h2 class="h-sm">Top up with USDT (TRC20)</h2>
 <p class="warn" role="alert"><strong>Only USDT on the TRON network (TRC20) is accepted.</strong> Do not send other tokens or use other networks (Ethereum/ERC20, BNB/BEP20, Polygon and so on). Such transfers cannot be recovered.</p>
 <div class="row amounts" id="amounts"></div>
 <div class="row"><input id="custom" class="pill-input" inputmode="decimal" autocomplete="off" placeholder="Other amount, $5–$500" aria-label="Other amount in dollars"><button class="btn primary" id="go">Create invoice</button></div>
 <p class="msg" id="msg" role="status"></p></section>
-<section id="invoice" class="form wide invoice" hidden>
+<section id="invoice" class="panel invoice" hidden>
 <h2 class="h-sm">Send exactly</h2>
 <p class="warn warn-sm">USDT on the TRON network (TRC20) only.</p>
-<p><strong id="amt" class="amt"></strong> <span class="muted">USDT</span> <button class="btn" data-copy="amt">Copy amount</button></p>
+<p class="pay-line"><strong id="amt" class="amt"></strong> <span class="muted">USDT</span> <button class="btn" data-copy="amt">Copy amount</button></p>
 <p class="muted small">The exact amount identifies your payment. It includes a tiny suffix (less than $0.01) and is not a fee: your balance is credited with the full invoice value.</p>
-<p>To address:<br><code id="addr" class="addr"></code> <button class="btn" data-copy="addr">Copy address</button></p>
-<div id="qr" class="qr"></div><p id="qrnote" class="muted small" hidden>QR code unavailable. Please use the address above.</p>
-<p class="muted">Order ID: <span id="oid"></span> <button class="btn" data-copy="oid">Copy ID</button><br>Expires in: <strong id="left"></strong></p>
+<div class="pay-grid"><div><p class="muted small">To address</p><code id="addr" class="addr"></code><p><button class="btn" data-copy="addr">Copy address</button></p></div>
+<div><div id="qr" class="qr"></div><p id="qrnote" class="muted small" hidden>QR code unavailable. Please use the address above.</p></div></div>
+<p class="muted">Order ID: <span id="oid" class="addr"></span> <button class="btn" data-copy="oid">Copy ID</button></p><p class="muted">Expires in: <strong id="left"></strong></p>
 <p class="msg" id="state" role="status"></p><p class="muted small" id="support"></p></section>
-<section class="section"><h2 class="h-sm">Top-up invoices</h2>
+<section class="panel"><h2 class="h-sm">Top-up invoices</h2>
 <div class="scroll"><table class="data"><thead><tr><th>Created</th><th>Amount</th><th>USDT</th><th>Status</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 <p class="muted small">A payment that does not match any invoice (wrong amount, or sent after the invoice expired) is not credited automatically. Contact support with your TXID and the order ID and we will review it.</p></section>
-<section class="section"><h2 class="h-sm">Transactions</h2>
+<section class="panel"><h2 class="h-sm">Transactions</h2>
 <div class="scroll"><table class="data"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Balance after</th></tr></thead><tbody id="tx"></tbody></table></div></section>
 </div></main>
 <script src="assets/js/vendor/qrcode.js"></script>

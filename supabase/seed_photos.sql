@@ -10,10 +10,10 @@ insert into public.photos (slug, title, description, category, tier, price_cents
  ('reg-06','Library','Standard photo from the series','Everyday','regular',50),
  ('reg-07','Waterfront','Standard photo from the series','Everyday','regular',50),
  ('reg-08','Rainy day','Standard photo from the series','Everyday','regular',50),
- ('prem-01','Evening look','High resolution, no watermark','Premium series','premium',250),
- ('prem-02','Golden hour','High resolution, no watermark','Premium series','premium',250),
- ('prem-03','Studio, silk','High resolution, no watermark','Premium series','premium',250),
- ('prem-04','Winter collection','High resolution, no watermark','Premium series','premium',250),
- ('prem-05','Runway','High resolution, no watermark','Premium series','premium',250),
- ('prem-06','Night boulevard','High resolution, no watermark','Premium series','premium',250)
+ ('prem-01','Evening look','High resolution, no watermark','Premium series','premium',100),
+ ('prem-02','Golden hour','High resolution, no watermark','Premium series','premium',100),
+ ('prem-03','Studio, silk','High resolution, no watermark','Premium series','premium',100),
+ ('prem-04','Winter collection','High resolution, no watermark','Premium series','premium',100),
+ ('prem-05','Runway','High resolution, no watermark','Premium series','premium',100),
+ ('prem-06','Night boulevard','High resolution, no watermark','Premium series','premium',100)
 on conflict (slug) do nothing;

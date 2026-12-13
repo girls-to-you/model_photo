@@ -4,12 +4,14 @@ import { api } from "./api.js";
 const pad = n => String(n).padStart(2, "0");
 export const FREE_PHOTOS = Array.from({ length: 10 }, (_, i) => ({ id: `free-${pad(i + 1)}`, title: `Sample ${i + 1}`, description: "Free sample", category: "Free", price_cents: 0, tier: "free", image: `assets/photos/free/free-${pad(i + 1)}.jpg` }));
 // Free samples can be replaced from admin.html. The Worker lists which slots have a replacement; the others keep the static file.
+const exists = src => new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = src; });
+const onlyExisting = list => Promise.all(list.map(p => p.image.startsWith("http") ? true : exists(p.image))).then(ok => list.filter((_, i) => ok[i]));
 export async function loadFree() {
   try {
     const r = await fetch(`${API_BASE}/api/free`); if (!r.ok) throw 0;
     const o = (await r.json()).overrides || {};
-    return FREE_PHOTOS.map((p, i) => o[i + 1] ? { ...p, image: `${API_BASE}/api/free/${i + 1}?v=${encodeURIComponent(o[i + 1])}` } : p);
-  } catch { return FREE_PHOTOS; }
+    return await onlyExisting(FREE_PHOTOS.map((p, i) => o[i + 1] ? { ...p, image: `${API_BASE}/api/free/${i + 1}?v=${encodeURIComponent(o[i + 1])}` } : p));
+  } catch { return onlyExisting(FREE_PHOTOS); }
 }
 export const usd = c => c === 0 ? "Free" : "$" + (c / 100).toFixed(2); // display only
 
@@ -26,9 +28,9 @@ const LOCK = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 export function cardHTML(p) {
   const free = p.price_cents === 0;
-  return `<article class="card ${free ? "" : "locked"}"><div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
+  return `<article class="card ${free ? "" : "locked"}"><div class="thumb"${free ? ` data-view="${esc(p.image)}" data-title="${esc(p.title)}"` : ""}><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy" draggable="false">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
   <div class="card-body"><span class="tag">${esc(p.category)}</span><h3>${esc(p.title)}</h3>
-  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<a class="btn" href="${esc(p.image)}" target="_blank" rel="noopener">Подивись</a>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
+  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<button class="btn" data-view="${esc(p.image)}" data-title="${esc(p.title)}">View</button>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
 }
 function modal(html) {
   const m = document.createElement("div"); m.className = "modal";
@@ -36,10 +38,13 @@ function modal(html) {
   m.addEventListener("click", e => { if (e.target === m || e.target.closest("[data-close]")) m.remove(); });
   document.body.append(m); return m;
 }
+const viewBox = (url, title) => `<img class="full" src="${esc(url)}" alt="${esc(title)}" draggable="false"><div class="row"><button class="btn" data-close>Close</button></div>`;
+function bindViewer(m) { m.querySelector(".modal-box").addEventListener("contextmenu", e => { if (e.target.tagName === "IMG") e.preventDefault(); }); }
+function view(url, title) { const m = modal(viewBox(url, title)); m.classList.add("viewer"); bindViewer(m); }
 async function unlock(p) {
   const m = modal(`<h3>Unlock “${esc(p.title)}”</h3><p class="muted">${usd(p.price_cents)} will be taken from your balance.</p><p class="msg" data-m></p><div class="row"><button class="btn primary" data-go>Unlock for ${usd(p.price_cents)}</button><button class="btn" data-close>Cancel</button></div>`);
   const msg = m.querySelector("[data-m]");
-  const show = url => { m.querySelector(".modal-box").innerHTML = `<img class="full" src="${esc(url)}" alt="${esc(p.title)}"><div class="row"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open full size</a><button class="btn" data-close>Close</button></div>`; };
+  const show = url => { m.querySelector(".modal-box").innerHTML = viewBox(url, p.title); m.classList.add("viewer"); bindViewer(m); };
   const access = async () => show((await api(`/api/photos/access?photo_id=${encodeURIComponent(p.id)}`)).url);
   m.querySelector("[data-go]").addEventListener("click", async e => {
     e.target.disabled = true; msg.textContent = "Checking your balance…"; msg.className = "msg";
@@ -53,9 +58,12 @@ async function unlock(p) {
     }
   });
 }
-export function mountGrid(el, photos) {
+export function mountGrid(el, photos, empty = "New photos are coming soon.") {
   if (photos === null) { el.innerHTML = `<p class="muted">Could not load photos. Please try again later.</p>`; return; }
-  if (!photos.length) { el.innerHTML = `<p class="muted">New photos are coming soon.</p>`; return; }
+  if (!photos.length) { el.innerHTML = `<p class="muted">${esc(empty)}</p>`; return; }
   el.innerHTML = photos.map(cardHTML).join("");
-  el.onclick = e => { const b = e.target.closest("[data-unlock]"); if (b) unlock(photos.find(p => p.id === b.dataset.unlock)); };
+  el.onclick = e => {
+    const v = e.target.closest("[data-view]"); if (v) return view(v.dataset.view, v.dataset.title);
+    const b = e.target.closest("[data-unlock]"); if (b) unlock(photos.find(p => p.id === b.dataset.unlock));
+  };
 }

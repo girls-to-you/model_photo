@@ -32,7 +32,7 @@ export function cardHTML(p) {
   const free = p.price_cents === 0;
   return `<article class="card ${free ? "" : "locked"}"><div class="thumb"${free ? ` data-view="${esc(p.image)}" data-title="${esc(p.title)}"` : ""}><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy" draggable="false">${free ? "" : `<span class="lock">${LOCK}</span>`}</div>
   <div class="card-body"><span class="tag">${esc(p.category)}</span><h3>${esc(p.title)}</h3>
-  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<button class="btn" data-view="${esc(p.image)}" data-title="${esc(p.title)}">View</button>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
+  <div class="card-foot"><strong>${usd(p.price_cents)}</strong>${free ? `<button class="btn" data-view="${esc(p.image)}" data-title="${esc(p.title)}">Подивись</button>` : `<button class="btn primary" data-unlock="${esc(p.id)}">Unlock</button>`}</div></div></article>`;
 }
 function modal(html) {
   const m = document.createElement("div"); m.className = "modal";

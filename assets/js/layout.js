@@ -27,11 +27,13 @@ export function mountLayout(active, root = "") {
   import("./auth.js").then(async a => {
     const u = await a.getUser(); if (!u) return;
     const acct = nav.querySelector(".acct");
-    acct.innerHTML = `<a class="btn" href="${root}wallet.html">Wallet</a><span class="muted who"></span><a class="btn navbal" href="${root}wallet.html">Balance: …</a><button class="btn" id="signout" type="button">Sign out</button>`;
+    acct.innerHTML = `<span class="muted who"></span><a class="btn navbal" href="${root}wallet.html">Balance: …</a><a class="btn" href="${root}wallet.html">Wallet</a><button class="btn" id="signout" type="button">Sign out</button>`;
     acct.querySelector(".who").textContent = (u.user_metadata && u.user_metadata.username) || u.email;
     const chips = nav.querySelectorAll(".navbal"); nav.querySelector(".navbal-m").hidden = false;
     const setBal = (t) => chips.forEach((c) => { c.textContent = t; });
     import("./api.js").then(async ({ api }) => { try { setBal("Balance: $" + ((await api("/api/wallet/balance")).balance_cents / 100).toFixed(2)); } catch { setBal("Balance: —"); } }).catch(() => {});
+    // Admin link: shown only if the Worker confirms this account is an admin (the Worker re-checks on every admin call).
+    import("./api.js").then(async ({ api }) => { try { await api("/api/admin/me"); const l = document.createElement("a"); l.className = "btn"; l.href = root + "admin.html"; l.textContent = "Admin"; acct.prepend(l); } catch {} }).catch(() => {});
     nav.querySelector("#signout").onclick = async () => { await a.signOut(); location.href = root || "./"; };
   }).catch(() => {});
 }
